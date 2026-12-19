@@ -10,7 +10,7 @@ import re
 from tree_sitter import Language, Parser
 
 LIMIT = max(1024, min(65536, int(os.getenv("CHUNK_BYTES", "8192"))))
-SCHEMA = f"structure-1-{LIMIT}"
+SCHEMA = f"structure-2-{LIMIT}"
 
 
 @dataclass(frozen=True)

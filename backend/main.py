@@ -36,6 +36,7 @@ from .evidence import records, save, search, embed, chat
 from .reports import export
 from .sources import GitSource, acquire
 from .advisories import router as advisory_routes
+from .dependencies import review as package_review
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
 if not roles["admin"]:
@@ -557,9 +558,49 @@ def history(sid: int, request: Request):
         ]
 
 
+@app.get(route + "/dependencies")
+def dependency_review(sid: int):
+    with database() as db:
+        return package_review(db, snapshot(db, sid)["inventory"])
+
+
+@app.post(route + "/advisories/{source}/{identifier}")
+def pin_advisory(sid: int, source: str, identifier: str, request: Request):
+    require(request)
+    with database() as db:
+        row = snapshot(db, sid)
+        record = db.execute(
+            "SELECT body FROM advisory WHERE source=? AND identifier=?",
+            (source, identifier),
+        ).fetchone()
+        if not record:
+            raise HTTPException(404, "Unknown advisory")
+        item = json.loads(record["body"])
+        if item["withdrawn"]:
+            raise HTTPException(409, "Advisory withdrawn")
+        citation = f"{source} | {item['modified']}"
+        summary = " ".join(
+            [*item["aliases"], *item["cwes"], item["title"], item["description"]]
+        )
+        doc = {
+            "id": identifier,
+            "source": citation,
+            "text": summary,
+            "remediation": item["remediation"] or "",
+        }
+        count = save(db, sid, {"documents": [doc]}, row["inventory"]["files"])
+        if count and distributed:
+            enqueue(db, sid, "index")
+        return {"added": count}
+
+
 @app.get(route + "/report/{fmt}")
 def report(sid: int, fmt: Literal["json", "html", "md", "pdf", "sarif", "cdx"]):
-    return export(detail(sid), fmt)
+    row = detail(sid)
+    if fmt not in ("cdx", "sarif"):
+        with database() as db:
+            row["dependency_review"] = package_review(db, row["inventory"])
+    return export(row, fmt)
 
 
 app.mount("/", StaticFiles(directory=webroot, html=True))

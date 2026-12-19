@@ -4,6 +4,7 @@ from .manifests import supported, declarations
 from pathlib import PurePosixPath
 from pathspec import GitIgnoreSpec
 from .store import database
+from packaging.requirements import Requirement, InvalidRequirement
 
 manifests = {
     "package.json",
@@ -72,7 +73,14 @@ def packages(name, s):
             for item in doc.get("packages", []):
                 yield from rows("Packagist", {item["name"]: item["version"]}, True)
         else:
-            for key in ("dependencies", "devDependencies", "require", "require-dev"):
+            for key in (
+                "dependencies",
+                "devDependencies",
+                "optionalDependencies",
+                "peerDependencies",
+                "require",
+                "require-dev",
+            ):
                 yield from rows(
                     "npm" if name == "package.json" else "Packagist", doc.get(key, {})
                 )
@@ -81,7 +89,15 @@ def packages(name, s):
             if name == "go.mod":
                 match = re.match(r"^\s*(?:require\s+)?([\w./-]+)\s+(v[\w.+-]+)", line)
             else:
-                match = re.fullmatch(r"\s*([\w.-]+)([<>=!~\d.* ,+-]*)", line)
+                try:
+                    requirement = Requirement(line.split(" #", 1)[0].strip())
+                except InvalidRequirement:
+                    continue
+                if not requirement.url:
+                    yield from rows(
+                        "PyPI", {requirement.name: str(requirement.specifier) or "*"}
+                    )
+                continue
             if match:
                 yield from rows(
                     "Go" if name == "go.mod" else "PyPI", {match[1]: match[2] or "*"}
@@ -100,6 +116,27 @@ def packages(name, s):
             )
             for req in doc.get("project", {}).get("dependencies", []):
                 yield from packages("requirements.txt", req)
+
+
+def npm_links(text):
+    """Only record explicit dependency names from the lockfile packages map."""
+    links = []
+    entries = json.loads(text).get("packages", {})
+    for location, entry in entries.items():
+        parent = entry.get("name") or location.split("node_modules/")[-1]
+        for relation in (
+            "dependencies",
+            "devDependencies",
+            "optionalDependencies",
+            "peerDependencies",
+        ):
+            for name in entry.get(relation, {}) or {}:
+                if len(links) >= 12000:
+                    raise OverflowError()
+                links.append(
+                    [clean(parent) if location else "<root>", relation, clean(name)]
+                )
+    return links
 
 
 def inspect_archive(raw, previous, github):
@@ -205,6 +242,8 @@ def inspect_archive(raw, previous, github):
                             modules.append(node.module or ".")
                     info["imports"] = sorted(set(modules))
                 if not lang:
+                    if p.name == "package-lock.json":
+                        info["relationships"] = npm_links(s)
                     seen = set()
                     for dep in packages(p.name, s):
                         deps.append([path, *dep])

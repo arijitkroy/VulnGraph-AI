@@ -42,6 +42,31 @@ def export(row, fmt):
                 "",
             ]
         )
+    if "dependency_review" in row:
+        review = row["dependency_review"]
+        lines.extend(
+            [
+                "Dependency advisory review",
+                "Published metadata only. Verify applicability and compatibility before upgrading.",
+                "Absence of matches does not establish safety.",
+            ]
+        )
+        for source in review["feeds"]:
+            lines.append(
+                f"{source['source']} through {source['watermark'] or 'no successful sync'} | {source['last_error'] or 'no recorded error'}"
+            )
+        if review["truncated"]:
+            lines.append("Review limit reached. Results are incomplete.")
+        for entry in review["items"]:
+            lines.extend(
+                [
+                    f"{entry['status']} | {entry['package']} {entry['version']} | {entry['path']}",
+                    f"{entry['source']} / {entry['identifier']} | {entry['modified']}",
+                    "Published fix metadata: "
+                    + (", ".join(entry["fixes"]) or "unavailable"),
+                    entry["reference"] or "",
+                ]
+            )
     lines.append("Dependency inventory")
     lines.extend(
         f"{eco} / {pkg} {version} ({'checksum' if path.split('/')[-1]=='go.sum' else 'locked' if locked else 'declared'}) {path}"
