@@ -262,3 +262,42 @@ def annotate(db, items):
                     [*key, f["line"], f.get("end_line", f["line"]), f["text"]]
                 ).encode()
             )
+
+
+def compare_findings(previous, current):
+    """Compare normalized report identities, never infer remediation from absence."""
+    groups = defaultdict(lambda: {"before": [], "after": []})
+    tools = {"before": set(), "after": set()}
+    for side, items in (("before", previous), ("after", current)):
+        for item in items:
+            if item["kind"] != "finding":
+                continue
+            tools[side].add((item["source"], item["version"]))
+            group = groups[item["fingerprint"]]
+            group.update(
+                path=item["path"],
+                line=item["line"],
+                rule=item["title"],
+                source=item["source"],
+            )
+            group[side].append(
+                dict(
+                    key=item["key"],
+                    status=item["status"],
+                    version=item["version"],
+                    score=item["risk"]["points"],
+                )
+            )
+    counts = {"New report": 0, "Repeated report": 0, "No longer reported": 0}
+    rows = []
+    for fingerprint, group in sorted(groups.items()):
+        state = (
+            "New report"
+            if not group["before"]
+            else "Repeated report" if group["after"] else "No longer reported"
+        )
+        counts[state] += 1
+        rows.append(dict(group, fingerprint=fingerprint, change=state))
+    return dict(
+        items=rows, counts=counts, scanners={k: sorted(v) for k, v in tools.items()}
+    )

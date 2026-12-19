@@ -165,13 +165,15 @@ async function render() {
   }
   if (page === "Repositories" || (!sid && page === "Overview")) {
     if (admin)
-      view.innerHTML += panel(
-        "Import repository snapshot",
-        '<p>ZIP, TAR or TAR.GZ · 8 MB maximum · use paths relative to the repository root</p><form id="upload"><input required placeholder="Repository" maxlength="100"><input required placeholder="Revision" maxlength="100"><input type="file" required accept=".zip,.tar,.tgz,.tar.gz"><button class="primary">Import</button></form>',
-      ) + panel(
-        "Import or sync GitHub",
-        '<form id="git"><input required name="repository" placeholder="owner/repository"><input required name="ref" value="HEAD" aria-label="Git ref"><button>Fetch snapshot</button></form>',
-      );
+      view.innerHTML +=
+        panel(
+          "Import repository snapshot",
+          '<p>ZIP, TAR or TAR.GZ · 8 MB maximum · use paths relative to the repository root</p><form id="upload"><input required placeholder="Repository" maxlength="100"><input required placeholder="Revision" maxlength="100"><input type="file" required accept=".zip,.tar,.tgz,.tar.gz"><button class="primary">Import</button></form>',
+        ) +
+        panel(
+          "Import or sync GitHub",
+          '<form id="git"><input required name="repository" placeholder="owner/repository"><input required name="ref" value="HEAD" aria-label="Git ref"><button>Fetch snapshot</button></form>',
+        );
     view.innerHTML += activity;
     if (admin) {
       view.innerHTML += list
@@ -184,9 +186,14 @@ async function render() {
         .join("");
       $("#git").onsubmit = async (e) => {
         e.preventDefault();
-        const result = await api("/git", Object.fromEntries(new FormData(e.target)));
+        const result = await api(
+          "/git",
+          Object.fromEntries(new FormData(e.target)),
+        );
         await render();
-        message(result.unchanged ? "Already imported or queued" : "Snapshot queued");
+        message(
+          result.unchanged ? "Already imported or queued" : "Snapshot queued",
+        );
       };
       $("#upload").onsubmit = async (e) => {
         e.preventDefault();
@@ -247,13 +254,12 @@ async function render() {
     view.innerHTML +=
       panel(
         "Internal priority · selected snapshot",
-        ["High", "Medium", "Low", "Informational"]
+        ["Critical", "High", "Medium", "Low", "Informational"]
           .map((k) => {
             const n = findings.filter((f) => f.priority === k).length;
             return `<p class="row">${k}<progress max="${findings.length || 1}" value="${n}"></progress>${n}</p>`;
           })
-          .join("") +
-          "<p>Derived from SARIF levels. Includes closed records.</p>",
+          .join("") + "<p>Includes review context and closed records.</p>",
       ) + activity;
     if (warnings.length)
       view.innerHTML += details("Inventory warnings", dump(warnings));
@@ -288,7 +294,11 @@ async function render() {
             e,
             n,
             v,
-            p.split("/").pop() === "go.sum" ? "Checksum" : l ? "Locked" : "Declared",
+            p.split("/").pop() === "go.sum"
+              ? "Checksum"
+              : l
+                ? "Locked"
+                : "Declared",
           ]),
         ),
       ),
@@ -330,9 +340,15 @@ async function render() {
               "<p>" +
               esc(f.fix) +
               "</p>" +
-              (f.path ? dump(f.reviews) : "") +
+              (f.path
+                ? dump({
+                    risk: f.risk,
+                    remediation: f.remediation,
+                    reviews: f.reviews,
+                  })
+                : "") +
               (f.path && cfg.role !== "viewer"
-                ? `<form data-key="${f.key}"><select>${options(["Potential", "Evidence-supported", "Inconclusive", "Dismissed", "Accepted risk", "Resolved"])}</select><input required placeholder="Review rationale"><button>Save review</button></form>`
+                ? `<form data-key="${f.key}"><select>${options(["Potential", "Evidence-supported", "Inconclusive", "Dismissed", "Accepted risk", "Resolved"])}</select><input required placeholder="Review rationale"><input type="file" aria-label="Source for evidence review"><button>Save review</button></form>`
                 : ""),
           ),
         )
@@ -340,8 +356,23 @@ async function render() {
     );
     $("#results").onsubmit = async (e) => {
       e.preventDefault();
-      const [status, note] = e.target.elements;
-      await api(path() + "/review/" + e.target.dataset.key, {
+      const [status, note, input] = e.target.elements;
+      const url = path() + "/review/" + e.target.dataset.key;
+      const item = findings.find((x) => x.key === e.target.dataset.key);
+      const context = { ...item.risk.context };
+      if (input.files.length) {
+        if (input.files[0].size > 512000) throw Error("File too large");
+        const hash = await crypto.subtle.digest(
+          "SHA-256",
+          await input.files[0].arrayBuffer(),
+        );
+        context.checked_file_sha256 = Array.from(new Uint8Array(hash), (n) =>
+          n.toString(16).padStart(2, "0"),
+        ).join("");
+      }
+      await api(url, {
+        context,
+        previous_id: item.reviews.at(-1)?.id || 0,
         status: status.value,
         note: note.value,
       });

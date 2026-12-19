@@ -338,6 +338,78 @@ function Record({ f, data, api, path, submit, busy, save, canReview }) {
   );
 }
 
+function Compare({ ready, data, submit, path, api, save, Filter, busy }) {
+  const [comparison, setComparison] = useState(null);
+  const earlier = ready.filter(
+    (x) =>
+      x.id < data.id && x.name === data.name && !!x.origin === !!data.origin,
+  );
+  if (!earlier.length) return null;
+  return (
+    <details>
+      <summary>Compare reports with an earlier snapshot</summary>
+      <p>
+        Comparison uses the rule, scanner, path, line range and normalized
+        message. A missing report does not establish resolution.
+      </p>
+      <form
+        onSubmit={submit(async ({ baseline }) =>
+          setComparison(
+            await api(path + "/findings/compare?baseline=" + baseline),
+          ),
+        )}
+      >
+        <select name="baseline" aria-label="Earlier snapshot">
+          {earlier.map((r) => (
+            <option key={r.id} value={r.id}>
+              #{r.id} · {r.revision}
+            </option>
+          ))}
+        </select>
+        <button disabled={busy}>Compare</button>
+      </form>
+      {comparison && (
+        <>
+          <h3>
+            {comparison.previous_revision} → {comparison.revision}
+          </h3>
+          <p>
+            {Object.entries(comparison.counts)
+              .map(([k, n]) => k + " " + n)
+              .join(" · ")}
+          </p>
+          <button
+            onClick={() =>
+              save(
+                new Blob([JSON.stringify(comparison, null, 2)]),
+                "report-comparison.json",
+              )
+            }
+          >
+            Export comparison
+          </button>
+          <details>
+            <summary>Reporting tools and versions</summary>
+            <pre>{JSON.stringify(comparison.scanners, null, 2)}</pre>
+          </details>
+          <Filter rows={comparison.items}>
+            {(rows) =>
+              rows.map((r) => (
+                <details key={r.fingerprint}>
+                  <summary>
+                    {r.change} · {r.rule} · {r.path}:{r.line}
+                  </summary>
+                  <pre>{JSON.stringify(r, null, 2)}</pre>
+                </details>
+              ))
+            }
+          </Filter>
+        </>
+      )}
+    </details>
+  );
+}
+
 export default function Findings({ findings, Filter, ...props }) {
   const [band, priority] = useState(""),
     [status, decide] = useState(""),
@@ -362,6 +434,7 @@ export default function Findings({ findings, Filter, ...props }) {
     .sort((a, b) => b.risk.points - a.risk.points);
   return (
     <>
+      <Compare {...props} Filter={Filter} />
       <section className="row">
         <Choice
           label="Priority"

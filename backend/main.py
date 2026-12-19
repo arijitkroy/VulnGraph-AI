@@ -38,7 +38,7 @@ from .sources import GitSource, acquire
 from .advisories import router as advisory_routes
 from .dependencies import review as package_review
 from .risk import Context, score, CUTS
-from .findings import annotate
+from .findings import annotate, compare_findings
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
 if not roles["admin"]:
@@ -286,6 +286,29 @@ route = base + "/snapshots/{sid}"
 def detail(sid: int):
     with database() as db:
         return dict(snapshot(db, sid), records=records(db, sid))
+
+
+@app.get(route + "/findings/compare")
+def compare_reports(sid: int, baseline: int):
+    with database() as db:
+        before = snapshot(db, baseline)
+        after = snapshot(db, sid)
+        if (
+            sid <= baseline
+            or before["name"] != after["name"]
+            or bool(before["origin"]) != bool(after["origin"])
+        ):
+            raise HTTPException(
+                422, "Choose an earlier import of this repository and source type"
+            )
+        result = compare_findings(records(db, baseline), records(db, sid))
+        return dict(
+            result,
+            baseline=baseline,
+            current=sid,
+            previous_revision=before["revision"],
+            revision=after["revision"],
+        )
 
 
 @app.get(route + "/findings")

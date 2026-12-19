@@ -805,6 +805,7 @@ export default function Console() {
                     <Findings
                       {...{
                         findings,
+                        ready,
                         Filter,
                         data,
                         api,
