@@ -37,6 +37,8 @@ from .reports import export
 from .sources import GitSource, acquire
 from .advisories import router as advisory_routes
 from .dependencies import review as package_review
+from .risk import Context, score, CUTS
+from .findings import annotate
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
 if not roles["admin"]:
@@ -166,6 +168,7 @@ def settings(request: Request):
         embedding=embed,
         chat=chat,
         workspace="local",
+        risk_thresholds=CUTS,
         stack="postgres" if distributed else "sqlite",
         symbol_embeddings=navigation.semantic if distributed else False,
         modes=["sparse", "graph"]
@@ -285,6 +288,43 @@ def detail(sid: int):
         return dict(snapshot(db, sid), records=records(db, sid))
 
 
+@app.get(route + "/findings")
+def finding_list(
+    sid: int,
+    q: str = "",
+    status: str = "",
+    priority: str = "",
+    cwe: str = "",
+    active: bool | None = None,
+    offset: int = 0,
+    limit: int = 50,
+):
+    if offset < 0 or not 1 <= limit <= 200 or len(q) > 200:
+        raise HTTPException(422, "Invalid filter or pagination")
+    with database() as db:
+        snapshot(db, sid)
+        items = records(db, sid)
+    rows = [
+        f
+        for f in items
+        if f["kind"] == "finding"
+        and (not status or f["status"] == status)
+        and (not priority or f["priority"] == priority)
+        and (not cwe or cwe.upper() in f.get("identifiers", []))
+        and (active is None or f["active"] == active)
+        and q.casefold()
+        in " ".join(
+            [f["path"], f["source"], f["title"], f["text"], *f.get("identifiers", [])]
+        ).casefold()
+    ]
+    rows.sort(key=lambda f: (-f["risk"]["points"], f["path"], f["line"], f["key"]))
+    return {
+        "items": rows[offset : offset + limit],
+        "total": len(rows),
+        "offset": offset,
+    }
+
+
 @app.get(route + "/chunks")
 def chunks(sid: int, q: str = "", language: str = "", offset: int = 0, limit: int = 50):
     if not 1 <= limit <= 200 or offset < 0 or len(q) > 200:
@@ -390,6 +430,8 @@ def add(sid: int, doc: dict, request: Request):
 
 
 class Review(BaseModel):
+    context: Context | None = None
+    previous_id: int | None = Field(None, ge=0)
     status: Literal[
         "Potential",
         "Inconclusive",
@@ -404,12 +446,57 @@ class Review(BaseModel):
 @app.post(route + "/review/{key}")
 def review(sid: int, key: str, data: Review, request: Request):
     require(request, ("admin", "reviewer"))
+    note = clean(data.note.strip())
+    if not note:
+        raise HTTPException(422, "A review rationale is required")
     with database() as db:
-        if not db.execute(
-            "INSERT INTO reviews(snapshot,key,actor,status,note) SELECT snapshot,key,?,?,? FROM records WHERE snapshot=? AND key=? AND kind='finding'",
-            (request.state.actor, data.status, clean(data.note), sid, key),
-        ).rowcount:
+        if not distributed:
+            db.execute("BEGIN IMMEDIATE")
+        sql = "SELECT body FROM records WHERE snapshot=? AND key=? AND kind='finding'"
+        row = db.execute(
+            sql + (" FOR UPDATE" if distributed else ""), (sid, key)
+        ).fetchone()
+        if not row:
             raise HTTPException(404, "Finding missing")
+        prior = db.execute(
+            "SELECT id,assessment FROM reviews WHERE snapshot=? AND key=? ORDER BY id DESC LIMIT 1",
+            (sid, key),
+        ).fetchone()
+        if data.previous_id is not None and data.previous_id != (
+            prior["id"] if prior else 0
+        ):
+            raise HTTPException(
+                409, "Review changed. Refresh and check the latest decision."
+            )
+        item = dict(json.loads(row["body"]), key=key)
+        annotate(db, [item])
+        last = json.loads(prior["assessment"]) if prior and prior["assessment"] else {}
+        context = data.context or Context.model_validate(last.get("context", {}))
+        if context.checked_file_sha256:
+            file = snapshot(db, sid)["inventory"]["files"][item["path"]]
+            if file["hash"] != context.checked_file_sha256:
+                raise HTTPException(422, "File does not match this snapshot")
+        if data.status == "Evidence-supported" and not context.checked_file_sha256:
+            raise HTTPException(
+                422, "Review the matching source file before marking evidence supported"
+            )
+        if context.applicable_cve:
+            refs = item["catalog"].get(context.applicable_cve, [])
+            if (
+                not context.checked_file_sha256
+                or not any(not r["withdrawn"] for r in refs)
+                or any(r["withdrawn"] and r["source"] == "nvd" for r in refs)
+            ):
+                raise HTTPException(
+                    422,
+                    "Applicability requires a checked file and active catalog reference",
+                )
+        risk = score(item, context)
+        result = db.execute(
+            "INSERT INTO reviews(snapshot,key,actor,status,note,assessment) VALUES(?,?,?,?,?,?) RETURNING id",
+            (sid, key, request.state.actor, data.status, note, json.dumps(risk)),
+        ).fetchone()
+        return {"id": result["id"], "risk": risk}
 
 
 @app.get(base + "/jobs")

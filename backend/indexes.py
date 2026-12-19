@@ -23,7 +23,11 @@ def scope(sid):
 
 def document(item):
     return " ".join(
-        str(item.get(k, ""))
+        str(
+            item.get("scanner_priority", item.get(k, ""))
+            if k == "priority"
+            else item.get(k, "")
+        )
         for k in ("title", "path", "source", "priority", "text", "fix")
     )[:3200]
 

@@ -175,7 +175,10 @@ def search(sid, query, mode, items, kind):
         if ids and not ids.intersection(reference_ids(text)):
             continue
         if item["kind"] == "finding":
-            text = f"{item['status']} | line {item['line']} | " + text
+            text = (
+                f"{item['status']} | internal priority {item['priority']} ({item['risk']['points']}/100) | line {item['line']} | "
+                + text
+            )
         if text in context or remaining < 128:
             continue
         context.append(text[:remaining])

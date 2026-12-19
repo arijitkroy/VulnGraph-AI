@@ -1,6 +1,7 @@
 import json, re, os, time, uuid
 from collections import Counter
 from .findings import sarif, annotate
+from .risk import Context, score
 import httpx
 from pydantic import BaseModel, Field
 from .inventory import clean, digest
@@ -50,9 +51,27 @@ def records(db, sid):
     }
     for row in db.execute("SELECT * FROM reviews WHERE snapshot=? ORDER BY id", (sid,)):
         item = items[row["key"]]
-        item["reviews"].append(dict(row))
+        entry = dict(row)
+        if entry["assessment"]:
+            entry["assessment"] = json.loads(entry["assessment"])
+        item["reviews"].append(entry)
         item["status"] = row["status"]
     annotate(db, items.values())
+    for item in items.values():
+        if item["kind"] != "finding":
+            continue
+        last = item["reviews"][-1] if item["reviews"] else {}
+        assessment = last.get("assessment") or {}
+        item["risk"] = score(
+            item, Context.model_validate(assessment.get("context", {}))
+        )
+        item["scanner_priority"] = item["priority"]
+        item["priority"] = item["risk"]["band"]
+        item["active"] = item["status"] not in (
+            "Dismissed",
+            "Resolved",
+            "Accepted risk",
+        )
     return list(items.values())
 
 
