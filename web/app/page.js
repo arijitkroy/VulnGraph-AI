@@ -1,6 +1,11 @@
 "use client";
 import Reports from "./reports";
-import Findings, { bands } from "./findings";
+import Findings from "./findings";
+import dynamic from "next/dynamic";
+const Dashboard = dynamic(() => import("./dashboard"), {
+  ssr: false,
+  loading: () => <p>Loading dashboard�</p>,
+});
 import { pack } from "./directory";
 import { Catalog, PackageReview } from "./catalog";
 import { useState, useEffect, useRef } from "react";
@@ -274,16 +279,30 @@ export default function Console() {
         const ready = list.filter((x) => x.state === "COMPLETED");
         const id = ready.find((x) => x.id === sid)?.id || ready[0]?.id || 0;
         const path = "/snapshots/" + id;
-        const [data, history, review, archive] = id
+        const [data, history, review, archive, health] = id
           ? await Promise.all([
               api(path),
               page === "Assistant" ? api(path + "/history") : [],
-              page === "Dependencies" ? api(path + "/dependencies") : null,
+              ["Overview", "Graph", "Dependencies"].includes(page)
+                ? api(path + "/dependencies")
+                : null,
               page === "Reports" ? api(path + "/reports") : [],
+              page === "Overview" ? api("/health").catch(() => null) : null,
             ])
           : [null, []];
         if (stopped) return;
-        show({ cfg, list, jobs, ready, path, data, history, review, archive });
+        show({
+          cfg,
+          list,
+          jobs,
+          ready,
+          path,
+          data,
+          history,
+          review,
+          archive,
+          health,
+        });
         if (
           jobs.some((j) =>
             ["SENT", "QUEUED", "RUNNING", "PARSING"].includes(j.state),
@@ -618,36 +637,10 @@ export default function Console() {
             <>
               {page === "Overview" && (
                 <>
-                  <div className="grid">
-                    {Object.entries({
-                      Repositories: new Set(list.map((x) => x.name)).size,
-                      "Snapshot files": Object.keys(files).length,
-                      "Structure chunks": data.inventory.chunks ?? 0,
-                      "Imported findings": findings.length,
-                      "Active findings": findings.filter((x) => x.active)
-                        .length,
-                      "Package entries": packages.length,
-                      "Knowledge records": knowledge.length,
-                    }).map(([k, v]) => (
-                      <section key={k}>
-                        {k}
-                        <output>{v}</output>
-                      </section>
-                    ))}
-                  </div>
-                  <section>
-                    <h2>Internal priority · all review states</h2>
-                    {bands.map((k) => {
-                      const n = findings.filter((x) => x.priority === k).length;
-                      return (
-                        <p key={k} className="row">
-                          {k}
-                          <progress value={n} max={findings.length || 1} />
-                          {n}
-                        </p>
-                      );
-                    })}
-                  </section>
+                  <Dashboard
+                    {...{ model, findings, select, open }}
+                    health={model.health}
+                  />
                   {data.inventory.changes && (
                     <details>
                       <summary>

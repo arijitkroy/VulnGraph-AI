@@ -5,10 +5,13 @@
     "dev": "next dev"
   },
   "dependencies": {
+    "cytoscape": "3.35.1",
     "diff": "9.0.0",
     "fflate": "0.8.2",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-is": "19.3.1",
+    "recharts": "3.11.3"
   }
 }

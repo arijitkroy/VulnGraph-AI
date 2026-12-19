@@ -200,7 +200,9 @@ def listing():
         return [
             dict(r)
             for r in db.execute(
-                "SELECT id,name,revision,created,state,digest,origin FROM snapshots WHERE owner='local' ORDER BY id DESC"
+                "SELECT id,name,revision,created,state,digest,origin,"
+                "(SELECT COUNT(*) FROM records r WHERE r.snapshot=s.id AND r.kind='finding') AS finding_count "
+                "FROM snapshots s WHERE owner='local' ORDER BY id DESC"
             )
         ]
 

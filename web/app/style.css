@@ -119,6 +119,19 @@ details {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 0 16px;
+}
+.charts section {
+  min-width: 0;
+}
+fieldset.row {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
