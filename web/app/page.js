@@ -1,5 +1,6 @@
 "use client";
 import { pack } from "./directory";
+import { Catalog, PackageReview } from "./catalog";
 import { useState, useEffect, useRef } from "react";
 const pages = [
   "Overview",
@@ -9,6 +10,7 @@ const pages = [
   "Dependencies",
   "Graph",
   "Assistant",
+  "Advisories",
   "Knowledge",
   "Reports",
   "Settings",
@@ -99,6 +101,11 @@ function Graph({ files, packages, findings }) {
     ...packages.map(([p, , n]) => [p, "lists", n]),
     ...findings.map((x) => [x.path, "reported", x.title]),
     ...Object.entries(files).flatMap(([p, f]) => [
+      ...(f.relationships || []).map(([parent, relation, child]) => [
+        parent === "<root>" ? p : parent,
+        relation,
+        child,
+      ]),
       ...f.imports.map((n) => [p, "imports", n]),
       ...f.symbols.map(([n]) => [p, "defines", n]),
     ]),
@@ -112,7 +119,7 @@ function Graph({ files, packages, findings }) {
           onChange={(e) => choose(e.target.value)}
         >
           <option value="">All relationships</option>
-          {["lists", "reported", "defines", "imports"].map((r) => (
+          {Array.from(new Set(rows.map((row) => row[1]))).map((r) => (
             <option key={r}>{r}</option>
           ))}
         </select>
@@ -273,14 +280,15 @@ export default function Console() {
         const ready = list.filter((x) => x.state === "COMPLETED");
         const id = ready.find((x) => x.id === sid)?.id || ready[0]?.id || 0;
         const path = "/snapshots/" + id;
-        const [data, history] = id
+        const [data, history, review] = id
           ? await Promise.all([
               api(path),
               page === "Assistant" ? api(path + "/history") : [],
+              page === "Dependencies" ? api(path + "/dependencies") : null,
             ])
           : [null, []];
         if (stopped) return;
-        show({ cfg, list, jobs, ready, path, data, history });
+        show({ cfg, list, jobs, ready, path, data, history, review });
         if (
           jobs.some((j) =>
             ["SENT", "QUEUED", "RUNNING", "PARSING"].includes(j.state),
@@ -477,6 +485,11 @@ export default function Console() {
           {busy && <progress aria-label="Processing" />}
           {!model ? (
             <p>Loading workspace…</p>
+          ) : page === "Advisories" ? (
+            <Catalog
+              {...{ api, admin, busy, run, submit, message, version }}
+              path={data ? path : null}
+            />
           ) : page === "Settings" ? (
             <section>
               <Dump value={cfg} />
@@ -732,28 +745,39 @@ export default function Console() {
                 </>
               )}
               {page === "Dependencies" && (
-                <Filter rows={packages}>
-                  {(rows) => (
-                    <section>
-                      <Table
-                        cols={[
-                          "Manifest",
-                          "Ecosystem",
-                          "Package",
-                          "Version",
-                          "Origin",
-                        ]}
-                        rows={rows.map(([p, e, n, v, l]) => [
-                          p,
-                          e,
-                          n,
-                          v,
-                          p.split("/").pop() === "go.sum" ? "Checksum" : l ? "Locked" : "Declared",
-                        ])}
-                      />
-                    </section>
-                  )}
-                </Filter>
+                <>
+                  <PackageReview
+                    review={model.review}
+                    Filter={Filter}
+                    save={save}
+                  />
+                  <Filter rows={packages}>
+                    {(rows) => (
+                      <section>
+                        <Table
+                          cols={[
+                            "Manifest",
+                            "Ecosystem",
+                            "Package",
+                            "Version",
+                            "Origin",
+                          ]}
+                          rows={rows.map(([p, e, n, v, l]) => [
+                            p,
+                            e,
+                            n,
+                            v,
+                            p.split("/").pop() === "go.sum"
+                              ? "Checksum"
+                              : l
+                                ? "Locked"
+                                : "Declared",
+                          ])}
+                        />
+                      </section>
+                    )}
+                  </Filter>
+                </>
               )}
               {page === "Graph" && <Graph {...{ files, packages, findings }} />}
 
