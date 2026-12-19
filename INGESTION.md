@@ -23,6 +23,8 @@ The database retains archive hashes, source paths, declaration names and spans, 
 
 Tree-sitter 0.25.2 and ten pinned language packages run in the parser child. Registration is in backend/structure.py. Structural coverage is partial across all languages. No adapter resolves dynamic calls, bindings or data flow.
 
+Structure schema 3 retains up to 1,000 syntactic calls per source file with a parent chunk when available, a restricted target spelling up to 160 bytes and a line number. The graph labels calls by spelling. Qualifiers can be absent, and indirect expressions or unsupported syntax can be omitted. Existing snapshots require fresh ingestion to acquire this metadata. A schema change prevents reuse of older parsed files.
+
 | Language | Examples of recognized declarations |
 |---|---|
 | Python | Functions, methods, classes, supplementary standard AST imports |

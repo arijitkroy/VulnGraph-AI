@@ -18,4 +18,6 @@ Advisory feeds are opt-in. Public providers receive standard network request met
 
 ## Imported findings and local proposals
 
+Saved reports may preserve earlier review decisions, catalog metadata, identifiers, call names and sensitive paths. The archive shares the database access boundary and backup retention. All authenticated roles can download it. A stored digest detects accidental changes but does not authenticate the report against a database writer.
+
 Treat scanner messages, rule guidance and suggested edits as untrusted. A digest match establishes consistency with indexed bytes. Anyone with access to that digest can repeat it. Independently review the revision and evidence before recording a decision. Keep secrets out of rationale fields and inspect downloaded patches for sensitive source and surrounding context before sharing. No patch is automatically applied or verified.

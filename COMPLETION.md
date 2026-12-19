@@ -4,7 +4,8 @@
 
 | Area | Implemented | Limitations |
 |---|---|---|
-| Dashboard | Next.js 16.5.3 App Router, React 19.3.1, static export, same-origin FastAPI, eleven views, filters and downloads | Custom CSS and SVG. No Monaco, light theme or live configuration editing |
+| Dashboard | Next.js static export, Recharts drill-downs, repository switching, synchronization status, job activity and on-demand service connectivity | No Monaco, light theme or live configuration editing |
+| Graph | Cytoscape search, relationship filters, text connections, bounded neighborhood traversal, inventory, syntactic calls, findings and advisory links | Browser projection, no runtime resolution or impact inference |
 | Metadata | PostgreSQL 17, Psycopg 3.2.9 connection pools, ordered SQL migrations, SQLite fallback | No automatic data transfer, SQLAlchemy or Alembic |
 | Jobs | Celery 5.7.0, Redis 7.4 broker, PostgreSQL job generations, cancellation, limited retry, scheduler, SSE, counters and request timing | Latest job per snapshot, no full job archive, reports and queries synchronous |
 | Ingestion | GitHub API commit pinning and sync, optional repository-specific token, browser folder picker, ZIP, TAR and gzip TAR | No general Git transports, submodules or scheduled synchronization |
@@ -17,7 +18,7 @@
 | Dependency review | Local lock and declaration matching, selected npm, Python and OSV comparisons, patch references, KEV links, npm relationship metadata, export | Published associations only, limited ecosystem semantics and no installation or exploitability verification |
 | Retrieval | Seven modes over imported records, rank fusion, two-hop graph lookup, optional BGE inference, bounded adaptive correction, structured Ollama summaries, citation checks and JSON traces | No general contradiction detection, token streaming, multi-turn reasoning, arbitrary inference providers or independent validation of statements |
 | Access | Argon2id, memory-only session tokens, admin, reviewer and viewer accounts | Single local workspace, role-level audit identity, no individual account provisioning, tenant isolation or TLS |
-| Reporting | On-demand JSON, Markdown, HTML, PDF, SARIF and CycloneDX | No report history, schema certification or source excerpts |
+| Reporting | Filtered assessment preview, executive summaries, evidence locations, JSON, Markdown, HTML, PDF, SARIF and CycloneDX, retained report history | Synchronous generation, no schema certification or source excerpts |
 
 See [stack details](STACK.md) for service boundaries, optional CPU and GPU configuration, retention and recovery. The base profile avoids a model requirement. Each application service is capped at 1536 MiB. Optional model containers have separate limits. The original SQLite mode remains available for smaller deployments.
 
@@ -36,6 +37,17 @@ See [advisory operations](ADVISORIES.md). Added packaging 26.3 and semantic-vers
 ## Finding review milestone
 
 The Next.js production build, standalone JavaScript syntax check, Python compilation, Black check and base, BGE and GPU Compose configuration checks completed. The SQLite 005 and PostgreSQL 006 migrations, live review workflow, advisory matching and patch behavior remain unverified. No tests or benchmarks were run.
+
+## Reporting and visualization milestone
+
+Next.js production compilation and static export, Python compilation and Black checks completed. npm listed the requested visualization libraries and three extraneous local packages. No tests, benchmarks, migrations, live service probes or browser evaluations were run. SQLite migration 006 and PostgreSQL migration 007 create the archive on initialization.
+
+Recommended owner checks, not executed here
+
+1. Compare dashboard counts with imported results across two revisions. Inspect active filters, multiple CWE tags, empty states and repository switching.
+2. Compare graph paths, syntactic calls and manifest relationships against the original revision. Check keyboard navigation through the text connections and narrow-screen layout.
+3. Compare filtered previews and exports. Save an assessment, change a review and compare the retained digest with the original download of that saved copy. Check role restrictions, retention and snapshot deletion in an isolated workspace.
+4. Compare service replies with deployment status and job timestamps. Record observed limitations separately from the configured retrieval modes.
 
 ## Independent evaluation guide
 

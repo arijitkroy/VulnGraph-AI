@@ -55,7 +55,22 @@ All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. P
 | /snapshots/{id}/review/{key} | POST status, note and optional context and previous_id |
 | /snapshots/{id}/search | POST query and mode |
 | /snapshots/{id}/history | GET recent traces |
-| /snapshots/{id}/report/{fmt} | GET json, html, md, pdf, sarif or cdx |
+| /services | GET authenticated connectivity snapshot and distributed worker replies |
+| /snapshots/{id}/report/{fmt} | GET preview, json, html, md, pdf, sarif or cdx. POST a non-preview format to save |
+| /snapshots/{id}/reports | GET retained report metadata |
+| /snapshots/{id}/reports/{reportId} | GET saved bytes or DELETE as admin |
+
+### Dashboard and graph
+
+Overview counts repository names across the workspace. The cross-repository chart and its finding total use the latest completed snapshot ID per name. Branches with the same repository name share this grouping. Choose a repository to switch snapshots. The active filter applies to the snapshot charts. Select a bar or its text button for individual results. Multiple CWE tags can count the same finding in several categories. Locked advisory rows may duplicate a package across feeds.
+
+The database indicator and recent jobs provide separate signals. Check service connectivity requests a point-in-time response from configured infrastructure. Distributed mode includes Redis, Celery worker replies, Qdrant and Neo4j. An index configuration match only compares recorded configuration identifiers. It cannot establish freshness, model availability or retrieval quality.
+
+Graph builds a local Cytoscape view from the selected inventory, imported records and advisory review. Search by name or path, select a node type and relationship, then recenter on a neighbor or expand up to four hops in either direction. Arrows show recorded direction. The search picker shows the first 100 matches. Projection stops at 50,000 nodes or 80,000 edges. Each view displays up to 80 nodes and 160 edges. The browser graph is separate from Neo4j retrieval. See [parser coverage](INGESTION.md).
+
+### Report retention
+
+Reports previews up to 400 assessment entries. The preview summarizes content and does not reproduce format-specific pagination. Direct downloads regenerate from the current data. Reviewers and admins can save a copy in the local database. Each save retains the ten newest copies per snapshot, automatically removing older ones. The 16 MiB limit applies per saved copy. Downloads check the stored SHA-256 digest. All workspace roles can read history. Admins can delete individual copies. Snapshot deletion cascades to its saved reports. See [finding filters](FINDINGS.md).
 
 ```mermaid
 flowchart LR
