@@ -13,23 +13,72 @@ def export(row, fmt):
     now = datetime.now(timezone.utc).isoformat()
     counts = dict(Counter(i["priority"] for i in findings))
     limit = "Imported SARIF only. Locations checked against inventory. No independent verification or dependency exposure determination."
-    lines = [
-        "VulnGraph AI | Assessment",
-        row["name"] + " / " + row["revision"],
-        now,
-        "Archive SHA-256 " + row["digest"],
-        limit,
-        "Selection " + json.dumps(row["selection"]),
-        "Internal scores prioritize review. Advisory CVSS values describe published records only.",
-        f"{len(inv['files'])} files | {len(inv['packages'])} package entries | {len(inv['warnings'])} warnings",
-        f"{len(findings)} findings | Internal priority {counts}",
-        "",
-    ]
+    levels = dict(Counter(f["level"] for f in findings))
+    active = sum(bool(f["active"]) for f in findings)
+    urgent = sum(
+        f["active"] and f["priority"] in ("High", "Critical") for f in findings
+    )
+    tools = sorted({f["source"] + " " + f["version"] for f in findings})
+    method = "Review of imported scanner records, indexed file ranges, reviewer context and local advisory metadata. Review decisions are attestations. No independent verification is recorded."
+    summary = f"{len(findings)} imported findings in scope. {active} active, including {urgent} High or Critical by internal priority."
+    headings = {}
+    lines = []
+
+    def heading(title):
+        headings[len(lines)] = title
+        lines.append(title)
+
+    heading("Executive summary")
+    lines.extend(
+        [
+            summary,
+            (
+                "Review active high-priority records first."
+                if urgent
+                else "Check coverage and outstanding decisions before drawing conclusions."
+            ),
+        ]
+    )
+    heading("Assessment scope")
+    lines.extend(
+        [
+            row["name"] + " / " + row["revision"],
+            now,
+            "Archive SHA-256 " + row["digest"],
+            "Selection " + json.dumps(row["selection"]),
+            "Scanner versions in selection: " + (", ".join(tools) or "none"),
+        ]
+    )
+    heading("Methodology and limitations")
+    lines.extend(
+        [
+            method,
+            limit,
+            "Internal scores prioritize review. Advisory CVSS values describe published records only.",
+            f"{len(inv['files'])} files | {len(inv['packages'])} package entries | {len(inv['warnings'])} warnings",
+            *["Inventory warning: " + str(w) for w in inv["warnings"]],
+        ]
+    )
+    heading("Findings by severity")
+    lines.extend(
+        [
+            "Scanner levels " + json.dumps(levels),
+            "Internal priority " + json.dumps(counts),
+            "",
+        ]
+    )
+    heading("Evidence and remediation")
+    if not findings:
+        lines.append("No imported results match these filters.")
     for f in findings:
         lines.extend(
             [
                 f"{f['priority']} {f['risk']['points']}/100 | {f['status']} | {f['title']}",
                 f"{f['source']} {f['version']} / {f['path']}:{f['line']}",
+                *[
+                    f"Evidence: {loc['path']} lines {loc['line']}-{loc.get('end_line',loc['line'])} | SHA-256 {inv['files'].get(loc['path'],{}).get('hash','unavailable')}"
+                    for loc in f.get("locations", [f])
+                ],
                 "Validation: " + f["risk"]["evidence"],
                 "Score components: " + json.dumps(f["risk"]["factors"]),
                 "Missing context: " + (", ".join(f["risk"]["unknown"]) or "none"),
@@ -83,9 +132,9 @@ def export(row, fmt):
         )
     if "dependency_review" in row:
         review = row["dependency_review"]
+        heading("Dependency advisory review")
         lines.extend(
             [
-                "Dependency advisory review",
                 "Published metadata only. Verify applicability and compatibility before upgrading.",
                 "Absence of matches does not establish safety.",
             ]
@@ -106,11 +155,15 @@ def export(row, fmt):
                     entry["reference"] or "",
                 ]
             )
-    lines.append("Dependency inventory")
+    heading("Dependency inventory")
     lines.extend(
         f"{eco} / {pkg} {version} ({'checksum' if path.split('/')[-1]=='go.sum' else 'locked' if locked else 'declared'}) {path}"
         for path, eco, pkg, version, locked in inv["packages"]
     )
+    if fmt == "preview":
+        return dict(
+            generated=now, lines=lines[:400], total=len(lines), headings=list(headings)
+        )
     if fmt == "cdx":
         data = {
             "bomFormat": "CycloneDX",
@@ -135,6 +188,9 @@ def export(row, fmt):
                 dict(
                     tool=dict(driver=dict(name=f["source"], version=f["version"])),
                     properties=dict(
+                        generated=now,
+                        methodology=method,
+                        selection=row["selection"],
                         reviewSnapshot=dict(
                             repository=row["name"],
                             revision=row["revision"],
@@ -176,9 +232,10 @@ def export(row, fmt):
         buf = io.BytesIO()
         pdf = Canvas(buf, pagesize=(595, 842))
         y = 0
-        for line in lines:
+        pdf.setTitle("VulnGraph AI | Assessment")
+        for idx, line in enumerate(lines):
             for part in textwrap.wrap(line, 84) or [""]:
-                if y < 55:
+                if y < (90 if idx in headings else 55):
                     if y:
                         pdf.showPage()
                     pdf.setFillColorRGB(0.06, 0.22, 0.29)
@@ -193,22 +250,47 @@ def export(row, fmt):
                     pdf.setFillColorRGB(0.1, 0.15, 0.22)
                     pdf.setFont("Courier", 10)
                     y = 770
+                if idx in headings:
+                    pdf.setFont("Helvetica-Bold", 14)
+                    pdf.setFillColorRGB(0.02, 0.37, 0.38)
                 pdf.drawString(36, y, part)
-                y -= 14
+                pdf.setFont("Courier", 10)
+                pdf.setFillColorRGB(0.1, 0.15, 0.22)
+                y -= 23 if idx in headings else 14
         pdf.save()
         data = buf.getvalue()
     elif fmt == "html":
         data = (
-            '<meta charset="utf-8"><title>Assessment</title><pre style="white-space:pre-wrap;max-width:90ch;margin:4em auto;font:16px/1.6 monospace">'
-            + html.escape("\n".join(lines))
-            + "</pre>"
+            '<!doctype html><meta charset="utf-8"><title>VulnGraph AI assessment</title><style>body{max-width:85ch;margin:3em auto;padding:1em;color:#162f42;font:16px/1.5 system-ui;overflow-wrap:anywhere}h2{border-top:2px solid #08746b;color:#08746b;padding-top:1em;break-after:avoid}p{white-space:pre-wrap;margin:.4em 0}</style><h1>VulnGraph AI / Assessment</h1>'
+            + "".join(
+                (
+                    f"<h2>{html.escape(line)}</h2>"
+                    if i in headings
+                    else f"<p>{html.escape(line)}</p>"
+                )
+                for i, line in enumerate(lines)
+            )
         )
     elif fmt == "md":
         data = "\n".join(
-            "    " + s for line in lines for s in (line.splitlines() or [""])
+            (
+                "\n## " + line + "\n"
+                if i in headings
+                else "\n".join("    " + s for s in (line.splitlines() or [""]))
+            )
+            for i, line in enumerate(lines)
         )
     else:
-        data = dict(row, generated=now, summary=counts, limitations=limit)
+        data = dict(
+            row,
+            generated=now,
+            summary=counts,
+            limitations=limit,
+            methodology=method,
+            executive_summary=summary,
+            scanner_levels=levels,
+            scanner_versions=tools,
+        )
     return Response(
         json.dumps(data) if isinstance(data, dict) else data,
         media_type="application/octet-stream",

@@ -720,15 +720,63 @@ def pin_advisory(sid: int, source: str, identifier: str, request: Request):
         return {"added": count}
 
 
+@app.get(route + "/reports")
+def report_history(sid: int):
+    with database() as db:
+        return [
+            dict(r)
+            for r in db.execute(
+                "SELECT id,created,actor,format,scope,priority,size,digest FROM report_archive WHERE snapshot=? ORDER BY id DESC",
+                (sid,),
+            )
+        ]
+
+
+@app.get(route + "/reports/{rid}")
+def saved_report(sid: int, rid: int):
+    with database() as db:
+        r = db.execute(
+            "SELECT payload,format,digest FROM report_archive WHERE snapshot=? AND id=?",
+            (sid, rid),
+        ).fetchone()
+        if not r:
+            raise HTTPException(404, "Report unavailable")
+        payload = bytes(r["payload"])
+        if hashlib.sha256(payload).hexdigest() != r["digest"]:
+            raise HTTPException(500, "Stored report digest mismatch")
+        return Response(
+            payload,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f'attachment; filename="assessment-{rid}.{r["format"]}"'
+            },
+        )
+
+
+@app.delete(route + "/reports/{rid}")
+def delete_report(sid: int, rid: int, request: Request):
+    require(request)
+    with database() as db:
+        db.execute("DELETE FROM report_archive WHERE snapshot=? AND id=?", (sid, rid))
+    return {"id": rid}
+
+
+@app.post(route + "/report/{fmt}")
 @app.get(route + "/report/{fmt}")
 def report(
     sid: int,
-    fmt: Literal["json", "html", "md", "pdf", "sarif", "cdx"],
+    request: Request,
+    fmt: Literal["json", "html", "md", "pdf", "sarif", "cdx", "preview"],
     scope: Literal["all", "active", "supported"] = "all",
     priority: Literal[
         "Critical", "High", "Medium", "Low", "Informational", "all"
     ] = "all",
 ):
+    persist = request.method == "POST"
+    if persist:
+        require(request, ("admin", "reviewer"))
+        if fmt == "preview":
+            raise HTTPException(422, "Previews cannot be saved")
     row = detail(sid)
     row["selection"] = {"scope": scope, "priority": priority}
     row["records"] = [
@@ -747,7 +795,50 @@ def report(
     if fmt not in ("cdx", "sarif"):
         with database() as db:
             row["dependency_review"] = package_review(db, row["inventory"])
-    return export(row, fmt)
+    result = export(row, fmt)
+    if not persist:
+        return result
+    from datetime import datetime, timezone
+
+    payload = result.body
+    if len(payload) > 16 * 1024 * 1024:
+        raise HTTPException(
+            413,
+            "Report exceeds 16 MiB archive limit. Download directly or narrow filters.",
+        )
+    with database() as db:
+        if not distributed:
+            db.execute("BEGIN IMMEDIATE")
+        current = db.execute(
+            "SELECT digest,state FROM snapshots WHERE id=? AND owner='local'"
+            + (" FOR UPDATE" if distributed else ""),
+            (sid,),
+        ).fetchone()
+        if (
+            not current
+            or current["state"] != "COMPLETED"
+            or current["digest"] != row["digest"]
+        ):
+            raise HTTPException(409, "Snapshot changed")
+        rid = db.execute(
+            "INSERT INTO report_archive(snapshot,created,actor,format,scope,priority,size,digest,payload) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
+            (
+                sid,
+                datetime.now(timezone.utc).isoformat(),
+                request.state.actor,
+                fmt,
+                scope,
+                priority,
+                len(payload),
+                hashlib.sha256(payload).hexdigest(),
+                payload,
+            ),
+        ).fetchone()["id"]
+        db.execute(
+            "DELETE FROM report_archive WHERE snapshot=? AND id NOT IN (SELECT id FROM report_archive WHERE snapshot=? ORDER BY id DESC LIMIT 10)",
+            (sid, sid),
+        )
+    return {"id": rid}
 
 
 app.mount("/", StaticFiles(directory=webroot, html=True))

@@ -1,4 +1,5 @@
 "use client";
+import Reports from "./reports";
 import Findings, { bands } from "./findings";
 import { pack } from "./directory";
 import { Catalog, PackageReview } from "./catalog";
@@ -151,8 +152,6 @@ export default function Console() {
     [notice, message] = useState(""),
     [busy, working] = useState(false);
   const session = useRef(0);
-  const [scope, setScope] = useState("all"),
-    [reportPriority, setReportPriority] = useState("all");
   const [matches, setMatches] = useState(null);
   const directory = useRef(null);
   async function importGit(source) {
@@ -275,15 +274,16 @@ export default function Console() {
         const ready = list.filter((x) => x.state === "COMPLETED");
         const id = ready.find((x) => x.id === sid)?.id || ready[0]?.id || 0;
         const path = "/snapshots/" + id;
-        const [data, history, review] = id
+        const [data, history, review, archive] = id
           ? await Promise.all([
               api(path),
               page === "Assistant" ? api(path + "/history") : [],
               page === "Dependencies" ? api(path + "/dependencies") : null,
+              page === "Reports" ? api(path + "/reports") : [],
             ])
           : [null, []];
         if (stopped) return;
-        show({ cfg, list, jobs, ready, path, data, history, review });
+        show({ cfg, list, jobs, ready, path, data, history, review, archive });
         if (
           jobs.some((j) =>
             ["SENT", "QUEUED", "RUNNING", "PARSING"].includes(j.state),
@@ -915,70 +915,11 @@ export default function Console() {
                 </>
               )}
               {page === "Reports" && (
-                <section>
-                  <h2>Snapshot exports</h2>
-                  <div className="row">
-                    <label>
-                      Review scope
-                      <select
-                        value={scope}
-                        onChange={(e) => setScope(e.target.value)}
-                      >
-                        <option value="all">All decisions</option>
-                        <option value="active">Active only</option>
-                        <option value="supported">
-                          Evidence-supported only
-                        </option>
-                      </select>
-                    </label>
-                    <label>
-                      Priority
-                      <select
-                        value={reportPriority}
-                        onChange={(e) => setReportPriority(e.target.value)}
-                      >
-                        <option value="all">All priorities</option>
-                        {bands.map((b) => (
-                          <option key={b}>{b}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <p>
-                    Filters apply to findings. CycloneDX includes parsed locked
-                    components only.
-                  </p>
-                  <div className="row">
-                    {["json", "md", "html", "pdf", "sarif", "cdx"].map((f) => (
-                      <button
-                        key={f}
-                        disabled={busy}
-                        onClick={() =>
-                          run(async () =>
-                            save(
-                              await api(
-                                path +
-                                  "/report/" +
-                                  f +
-                                  "?" +
-                                  new URLSearchParams({
-                                    scope,
-                                    priority: reportPriority,
-                                  }),
-                                undefined,
-                                "GET",
-                                true,
-                              ),
-                              "assessment." + (f === "cdx" ? "cdx.json" : f),
-                            ),
-                          )
-                        }
-                      >
-                        {f === "cdx" ? "CycloneDX" : f.toUpperCase()}
-                      </button>
-                    ))}
-                  </div>
-                </section>
+                <Reports
+                  {...{ api, run, busy, path, save }}
+                  role={cfg.role}
+                  archive={model.archive || []}
+                />
               )}
             </>
           )}
