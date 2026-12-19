@@ -4,15 +4,17 @@
 
 | Area | Implemented | Limitations |
 |---|---|---|
-| Dashboard | Next.js 16.5.3 App Router, React 19.3.1, static export, same-origin FastAPI, ten views, filters and downloads | Custom CSS and SVG. No Monaco, light theme or live configuration editing |
+| Dashboard | Next.js 16.5.3 App Router, React 19.3.1, static export, same-origin FastAPI, eleven views, filters and downloads | Custom CSS and SVG. No Monaco, light theme or live configuration editing |
 | Metadata | PostgreSQL 17, Psycopg 3.2.9 connection pools, ordered SQL migrations, SQLite fallback | No automatic data transfer, SQLAlchemy or Alembic |
 | Jobs | Celery 5.7.0, Redis 7.4 broker, PostgreSQL job generations, cancellation, limited retry, scheduler, SSE, counters and request timing | Latest job per snapshot, no full job archive, reports and queries synchronous |
 | Ingestion | GitHub API commit pinning and sync, optional repository-specific token, browser folder picker, ZIP, TAR and gzip TAR | No general Git transports, submodules or scheduled synchronization |
 | Structure | Tree-sitter 0.25.2 with ten pinned language grammars, declaration groups, content hashes, nested spans, metadata search and incremental file reuse | Partial grammar coverage, no retained source bodies, resolved call graph or code-content embeddings |
 | Navigation | Snapshot change summaries and a separate Qdrant symbol index with baseline vector reuse | Dense labels opt in. Search is restricted to structural metadata |
-| Inventory | Partial npm, Yarn, pnpm, Python, Cargo, Composer, Go, Maven, Gradle and NuGet support, normalized dependency chunks and CycloneDX export | No full resolver, complete transitive graph or automated advisory matching |
+| Inventory | Partial npm, Yarn, pnpm, Python, Cargo, Composer, Go, Maven, Gradle and NuGet support, normalized dependency chunks and CycloneDX export | No complete transitive resolution or universal range support |
 | Evidence | Imported SARIF subset, location checks, deduplication, internal priority, recorded rule guidance and reviews | No automated vulnerability discovery, attack-path analysis, credential detection, exploit verification, CVSS assignment or generated patches |
-| Knowledge | Operator-supplied reference documents, Qdrant 1.15.4 sparse and optional dense vectors, Neo4j 5.26 literal file and reference relationships | No live feeds, scheduled public advisory synchronization or source-level impact analysis |
+| Knowledge | Operator-supplied reference documents, Qdrant 1.15.4 sparse and optional dense vectors, Neo4j 5.26 literal file and reference relationships | No source-level impact analysis |
+| Advisory catalog | Scheduled GitHub, NVD, KEV, OSV watchlist, CWE directory and ASVS 5.0.0 updates. Search, offline import, source metadata, history and snapshot copies | Opt-in, bounded modification windows. CWE links only. No full OSV mirror, live OWASP Top 10, CERT or framework-specific connectors |
+| Dependency review | Local lock and declaration matching, selected npm, Python and OSV comparisons, patch references, KEV links, npm relationship metadata, export | Published associations only, limited ecosystem semantics and no installation or exploitability verification |
 | Retrieval | Seven modes over imported records, rank fusion, two-hop graph lookup, optional BGE inference, bounded adaptive correction, structured Ollama summaries, citation checks and JSON traces | No general contradiction detection, token streaming, multi-turn reasoning, arbitrary inference providers or independent validation of statements |
 | Access | Argon2id, memory-only session tokens, admin, reviewer and viewer accounts | Single local workspace, role-level audit identity, no individual account provisioning, tenant isolation or TLS |
 | Reporting | On-demand JSON, Markdown, HTML, PDF, SARIF and CycloneDX | No report history, schema certification or source excerpts |
@@ -26,6 +28,10 @@ Used Node 24.21.0, Python 3.12.10 and Docker CLI 29.6.1. Inspected peer requirem
 The [ingestion guide](INGESTION.md) records the added limits, environment settings, API routes and manual checks. Windows package resolution and Linux x86-64 wheel availability for the pinned parser packages were checked using pip dry runs. The new SQLite and PostgreSQL migrations were not executed. No GitHub repository was fetched and the language grammars were not run.
 
 No tests, benchmarks, target scans, live database migrations, application startup, browser evaluation, container builds, image pulls or model inference were performed in this update. Service tags, platform compatibility, BGE model loading and all runtime paths need independent verification.
+
+### Advisory update
+
+See [advisory operations](ADVISORIES.md). Added packaging 26.3 and semantic-version 2.10.0. Checked clean pip resolution, Python compilation and formatting, the Next.js production build and parsing of the three Compose profiles. Feed adapters, database migrations, Celery execution, comparison logic, browser behavior, exports and live interoperability remain untested. No project feeds were activated and no user repository was analyzed.
 
 ## Independent evaluation guide
 

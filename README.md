@@ -19,6 +19,10 @@ $env:ADMIN_HASH = .\.venv\Scripts\python.exe -c "from argon2 import PasswordHash
 
 Open http://127.0.0.1:8080 and choose admin. The first startup applies migrations/001.sql to data/console.db. DATA_DIR selects another folder. Native startup reads process variables only. Repeat the password command with REVIEWER_HASH or VIEWER_HASH to enable those accounts before starting.
 
+## Advisory synchronization
+
+Open **Advisories** in the Next.js dashboard to configure public feeds or import offline records. All network schedules start disabled. Use **Dependencies** for local package review. Read [catalog coverage and setup](ADVISORIES.md) before interpreting results.
+
 ## Workflow
 
 1. Open Repositories and [choose a GitHub ref, local folder or ZIP/TAR archive](INGESTION.md). Local revision labels are operator assertions. The server records a SHA-256 archive digest. The Next.js build includes the folder picker and GitHub synchronization controls.

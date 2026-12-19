@@ -92,3 +92,7 @@ Use the authentication and write headers in README.md. All paths below are relat
 | POST /snapshots/{sid}/search | JSON query, mode and optional kind of all, finding or knowledge |
 
 Health checks cover metadata availability only. For 409 index errors inspect job state, ensure model settings match and request reindexing. For 502 responses check Qdrant, Neo4j and model readiness. If jobs remain queued inspect scheduler and worker service logs locally. The API emits request durations using route templates. Keep infrastructure logs private.
+
+## Advisory services
+
+The existing Celery scheduler also dispatches eligible advisory refreshes. Workers share one queue with repository jobs, so large refreshes can delay parsing. See [feed setup, licensing, REST operations and coverage](ADVISORIES.md). All schedules default to disabled. SQLite supports manual API refresh only.
