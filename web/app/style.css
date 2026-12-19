@@ -242,3 +242,37 @@ button:disabled {
 li {
   margin: 10px 0;
 }
+a {
+  color: var(--mint);
+}
+label select {
+  display: block;
+  margin-top: 4px;
+}
+input[type="checkbox"] {
+  min-width: auto;
+  accent-color: var(--mint);
+}
+.code-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+}
+.code-pair textarea {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  font: 13px/1.6 monospace;
+  white-space: pre;
+  tab-size: 4;
+  margin: 8px 0;
+}
+.code-pair textarea[readonly] {
+  background: #10151e;
+}
+.code-pair textarea:not([readonly]) {
+  border-color: #387d72;
+}
+section .row {
+  margin-block: 10px;
+}

@@ -1,4 +1,5 @@
 "use client";
+import Findings, { bands } from "./findings";
 import { pack } from "./directory";
 import { Catalog, PackageReview } from "./catalog";
 import { useState, useEffect, useRef } from "react";
@@ -14,14 +15,6 @@ const pages = [
   "Knowledge",
   "Reports",
   "Settings",
-];
-const states = [
-  "Potential",
-  "Evidence-supported",
-  "Inconclusive",
-  "Dismissed",
-  "Resolved",
-  "Accepted risk",
 ];
 function Table({ cols, rows }) {
   return rows.length ? (
@@ -158,6 +151,8 @@ export default function Console() {
     [notice, message] = useState(""),
     [busy, working] = useState(false);
   const session = useRef(0);
+  const [scope, setScope] = useState("all"),
+    [reportPriority, setReportPriority] = useState("all");
   const [matches, setMatches] = useState(null);
   const directory = useRef(null);
   async function importGit(source) {
@@ -629,6 +624,8 @@ export default function Console() {
                       "Snapshot files": Object.keys(files).length,
                       "Structure chunks": data.inventory.chunks ?? 0,
                       "Imported findings": findings.length,
+                      "Active findings": findings.filter((x) => x.active)
+                        .length,
                       "Package entries": packages.length,
                       "Knowledge records": knowledge.length,
                     }).map(([k, v]) => (
@@ -640,7 +637,7 @@ export default function Console() {
                   </div>
                   <section>
                     <h2>Internal priority · all review states</h2>
-                    {["High", "Medium", "Low", "Informational"].map((k) => {
+                    {bands.map((k) => {
                       const n = findings.filter((x) => x.priority === k).length;
                       return (
                         <p key={k} className="row">
@@ -804,57 +801,35 @@ export default function Console() {
                       </form>
                     </section>
                   )}
-                  <Filter rows={page === "Findings" ? findings : knowledge}>
-                    {(rows) =>
-                      rows.map((x) => (
-                        <details key={x.key}>
-                          <summary>
-                            {[
-                              x.priority,
-                              x.title,
-                              x.path && x.path + ":" + x.line,
-                              x.path && x.status,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </summary>
-                          <p>{x.source}</p>
-                          {x.text}
-                          <p>{x.fix}</p>
-                          <code>{x.key}</code>
-                          {x.path && (
-                            <>
-                              <Dump value={x.reviews} />
-                              {cfg.role !== "viewer" && (
-                                <form
-                                  onSubmit={submit((f) =>
-                                    api(path + "/review/" + x.key, f),
-                                  )}
-                                >
-                                  <select
-                                    name="status"
-                                    aria-label="Review state"
-                                    defaultValue={x.status}
-                                  >
-                                    {states.map((s) => (
-                                      <option key={s}>{s}</option>
-                                    ))}
-                                  </select>
-                                  <input
-                                    name="note"
-                                    required
-                                    placeholder="Review rationale"
-                                    maxLength={1200}
-                                  />
-                                  <button disabled={busy}>Save review</button>
-                                </form>
-                              )}
-                            </>
-                          )}
-                        </details>
-                      ))
-                    }
-                  </Filter>
+                  {page === "Findings" ? (
+                    <Findings
+                      {...{
+                        findings,
+                        Filter,
+                        data,
+                        api,
+                        path,
+                        submit,
+                        busy,
+                        save,
+                      }}
+                      canReview={cfg.role !== "viewer"}
+                    />
+                  ) : (
+                    <Filter rows={knowledge}>
+                      {(rows) =>
+                        rows.map((x) => (
+                          <details key={x.key}>
+                            <summary>{x.title}</summary>
+                            <p>{x.source}</p>
+                            {x.text}
+                            <p>{x.fix}</p>
+                            <code>{x.key}</code>
+                          </details>
+                        ))
+                      }
+                    </Filter>
+                  )}
                 </>
               )}
               {page === "Assistant" && (
@@ -941,8 +916,35 @@ export default function Console() {
               {page === "Reports" && (
                 <section>
                   <h2>Snapshot exports</h2>
+                  <div className="row">
+                    <label>
+                      Review scope
+                      <select
+                        value={scope}
+                        onChange={(e) => setScope(e.target.value)}
+                      >
+                        <option value="all">All decisions</option>
+                        <option value="active">Active only</option>
+                        <option value="supported">
+                          Evidence-supported only
+                        </option>
+                      </select>
+                    </label>
+                    <label>
+                      Priority
+                      <select
+                        value={reportPriority}
+                        onChange={(e) => setReportPriority(e.target.value)}
+                      >
+                        <option value="all">All priorities</option>
+                        {bands.map((b) => (
+                          <option key={b}>{b}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                   <p>
-                    Includes all review states. CycloneDX contains parsed locked
+                    Filters apply to findings. CycloneDX includes parsed locked
                     components only.
                   </p>
                   <div className="row">
@@ -954,7 +956,14 @@ export default function Console() {
                           run(async () =>
                             save(
                               await api(
-                                path + "/report/" + f,
+                                path +
+                                  "/report/" +
+                                  f +
+                                  "?" +
+                                  new URLSearchParams({
+                                    scope,
+                                    priority: reportPriority,
+                                  }),
                                 undefined,
                                 "GET",
                                 true,
