@@ -93,61 +93,10 @@ function Filter({ rows, children }) {
     </>
   );
 }
-function Graph({ files, packages, findings }) {
-  const [focus, select] = useState(""),
-    [relation, choose] = useState("");
-  const rows = [
-    ...packages.map(([p, , n]) => [p, "lists", n]),
-    ...findings.map((x) => [x.path, "reported", x.title]),
-    ...Object.entries(files).flatMap(([p, f]) => [
-      ...(f.relationships || []).map(([parent, relation, child]) => [
-        parent === "<root>" ? p : parent,
-        relation,
-        child,
-      ]),
-      ...f.imports.map((n) => [p, "imports", n]),
-      ...f.symbols.map(([n]) => [p, "defines", n]),
-    ]),
-  ];
-  return (
-    <>
-      <section className="row">
-        <select
-          aria-label="Relationship"
-          value={relation}
-          onChange={(e) => choose(e.target.value)}
-        >
-          <option value="">All relationships</option>
-          {Array.from(new Set(rows.map((row) => row[1]))).map((r) => (
-            <option key={r}>{r}</option>
-          ))}
-        </select>
-        <button onClick={() => select("")}>
-          {focus ? "Clear selection · " + focus : "Select a node to filter"}
-        </button>
-      </section>
-      <Filter
-        rows={rows.filter(
-          ([a, r, b]) =>
-            (!relation || relation === r) &&
-            (!focus || focus === a || focus === b),
-        )}
-      >
-        {(edges) => (
-          <section>
-            {edges.map(([a, r, b], i) => (
-              <div className="edge" key={i}>
-                <button onClick={() => select(a)}>{a}</button>
-                <span>— {r} →</span>
-                <button onClick={() => select(b)}>{b}</button>
-              </div>
-            ))}
-          </section>
-        )}
-      </Filter>
-    </>
-  );
-}
+const Graph = dynamic(() => import("./graph"), {
+  ssr: false,
+  loading: () => <p>Loading graph�</p>,
+});
 export default function Console() {
   const [token, authorize] = useState(""),
     [page, open] = useState(pages[0]),
@@ -769,7 +718,12 @@ export default function Console() {
                   </Filter>
                 </>
               )}
-              {page === "Graph" && <Graph {...{ files, packages, findings }} />}
+              {page === "Graph" && (
+                <Graph
+                  {...{ files, packages, findings }}
+                  review={model.review}
+                />
+              )}
 
               {["Knowledge", "Findings"].includes(page) && (
                 <>

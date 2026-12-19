@@ -10,7 +10,7 @@ import re
 from tree_sitter import Language, Parser
 
 LIMIT = max(1024, min(65536, int(os.getenv("CHUNK_BYTES", "8192"))))
-SCHEMA = f"structure-2-{LIMIT}"
+SCHEMA = f"structure-3-{LIMIT}"
 
 
 @dataclass(frozen=True)
@@ -119,6 +119,8 @@ def index_file(path, ext, data):
     chunks = []
     symbols = []
     imports = set()
+    calls = []
+    calls_truncated = False
 
     def emit(node, name, parent, kind):
         first_id = None
@@ -155,6 +157,24 @@ def index_file(path, ext, data):
         if depth > 256:
             raise OverflowError()
         name = label(node)
+        if node.type in {
+            "call",
+            "call_expression",
+            "invocation_expression",
+            "method_invocation",
+            "function_call_expression",
+            "member_call_expression",
+        }:
+            target = node.child_by_field_name("function") or node.child_by_field_name(
+                "name"
+            )
+            if target is not None and target.end_byte - target.start_byte <= 160:
+                spelling = target.text.decode("utf8", "replace")
+                if re.fullmatch(r"[\w$]+(?:(?:\.|::|->)[\w$]+)*", spelling):
+                    if len(calls) < 1000:
+                        calls.append([parent, spelling, node.start_point.row + 1])
+                    else:
+                        calls_truncated = True
         if name:
             symbols.append(
                 [
@@ -182,6 +202,8 @@ def index_file(path, ext, data):
         )
     return dict(
         symbols=symbols,
+        calls=calls,
+        calls_truncated=calls_truncated,
         imports=sorted(imports),
         chunks=chunks,
         parse_error=root.has_error,

@@ -119,6 +119,15 @@ details {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.network {
+  position: relative;
+  width: 100%;
+  height: clamp(360px, 58vh, 720px);
+  margin: 16px 0;
+  background: #0a1019;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
 .charts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
