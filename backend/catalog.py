@@ -79,7 +79,7 @@ def github(d):
         cvss=score.get("score"),
         vector=score.get("vector_string"),
         references=[d["html_url"], *(d.get("references") or [])],
-        cwes=[c["cwe_id"] for c in d.get("cwes") or []],
+        cwes=[c["cwe_id"] for c in d.get("cwes") or [] if c.get("cwe_id")],
         affected=[
             Package(
                 ecosystem=v["package"]["ecosystem"],
@@ -146,6 +146,10 @@ def nvd(d):
 
 
 def osv(d):
+    severity = next(
+        (v for v in d.get("severity", []) if v.get("type") in {"CVSS_V3", "CVSS_V4"}),
+        {},
+    )
     return Advisory(
         identifier=d["id"],
         title=d.get("summary") or d["id"],
@@ -153,6 +157,7 @@ def osv(d):
         modified=d["modified"],
         published=d.get("published"),
         withdrawn=bool(d.get("withdrawn")),
+        vector=severity.get("score"),
         aliases=d.get("aliases", []),
         references=[r["url"] for r in d.get("references", [])],
         cwes=d.get("database_specific", {}).get("cwe_ids", []) or [],

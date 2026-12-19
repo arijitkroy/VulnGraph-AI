@@ -1,17 +1,31 @@
 """Fixed public endpoints only. No inventory, credentials or prompts leave the workspace."""
 
-import os, time, uuid
+import os, time, uuid, json, re, zipfile, io, csv
+from defusedxml.ElementTree import iterparse
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 import httpx
 from .store import database
 from . import catalog
 
+ASVS_PATH = "5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.csv"
 URLS = {
+    "asvs": "https://api.github.com/repos/OWASP/ASVS/commits",
     "kev": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
     "github": "https://api.github.com/advisories",
     "nvd": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+    "osv": "https://api.osv.dev/v1/vulns/",
+    "cwe": "https://cwe.mitre.org/data/xml/cwec_latest.xml.zip",
 }
+WATCH = list(
+    dict.fromkeys(
+        s.strip() for s in os.getenv("OSV_WATCH_IDS", "").split(",") if s.strip()
+    )
+)
+if len(WATCH) > 25 or any(
+    not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{1,150}", v) for v in WATCH
+):
+    raise ValueError("Invalid OSV watchlist")
 INTERVAL = max(2, min(168, int(os.getenv("FEED_INTERVAL_HOURS", "6")))) * 3600
 LOOKBACK = max(1, min(365, int(os.getenv("FEED_LOOKBACK_DAYS", "7"))))
 
@@ -21,13 +35,18 @@ class RetryLater(Exception):
         self.delay = min(86400, max(900, delay))
 
 
-def fetch(client, source, params, etag=None):
+def fetch(client, source, params, etag=None, watch_id="", revision=None):
+    if watch_id and (source != "osv" or watch_id not in WATCH):
+        raise ValueError("Unexpected advisory")
+    url = URLS[source] + watch_id
+    if revision is not None:
+        if source != "asvs" or not re.fullmatch("[0-9a-f]{40}", revision):
+            raise ValueError("Invalid ASVS revision")
+        url = f"https://raw.githubusercontent.com/OWASP/ASVS/{revision}/{ASVS_PATH}"
     headers = {"If-None-Match": etag} if etag else {}
     for attempt in range(3):
         try:
-            with client.stream(
-                "GET", URLS[source], params=params, headers=headers
-            ) as response:
+            with client.stream("GET", url, params=params, headers=headers) as response:
                 if response.status_code == 304 and etag:
                     return None, etag, None
                 if (
@@ -42,10 +61,8 @@ def fetch(client, source, params, etag=None):
                     raw.extend(block)
                     if len(raw) > 16000000:
                         raise ValueError("Feed page too large")
-                import json
-
                 return (
-                    json.loads(raw),
+                    bytes(raw) if source == "cwe" or revision else json.loads(raw),
                     response.headers.get("etag"),
                     response.links.get("next", {}).get("url"),
                 )
@@ -57,6 +74,39 @@ def fetch(client, source, params, etag=None):
             ):
                 raise
             time.sleep(7 * (attempt + 1))
+
+
+def cwe_index(raw):
+    # Keep a reference directory, without copying weakness descriptions or examples.
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        entries = [x for x in z.infolist() if x.filename.endswith(".xml")]
+        if len(entries) != 1 or entries[0].file_size > 65000000:
+            raise ValueError("CWE archive bounds")
+        with z.open(entries[0]) as stream:
+            events = iterparse(stream, events=("start", "end"), forbid_dtd=True)
+            _, root = next(events)
+            if not root.tag.endswith("Weakness_Catalog"):
+                raise ValueError("Invalid catalog root")
+            modified = root.attrib["Date"]
+            version = root.attrib["Version"]
+            for event, node in events:
+                if event != "end":
+                    continue
+                if node.tag.split("}")[-1] == "Weakness":
+                    number = str(int(node.attrib["ID"]))
+                    key = "CWE-" + number
+                    yield catalog.Advisory(
+                        identifier=key,
+                        title=f"{key} · MITRE CWE reference {version}",
+                        modified=modified,
+                        cwes=[key],
+                        withdrawn=node.get("Status") == "Deprecated",
+                        references=[
+                            f"https://cwe.mitre.org/data/definitions/{number}.html",
+                            "https://cwe.mitre.org/about/termsofuse.html",
+                        ],
+                    )
+                node.clear()
 
 
 def load(source, feed):
@@ -72,6 +122,50 @@ def load(source, feed):
         follow_redirects=False,
         headers={"User-Agent": "VulnGraph-AI/1.0", "Accept-Encoding": "identity"},
     ) as client:
+        if source == "asvs":
+            commits, etag, _ = fetch(
+                client, source, {"per_page": 1, "path": ASVS_PATH}, feed["etag"]
+            )
+            if commits is None:
+                return None, etag, None, now.isoformat()
+            commit = commits[0]
+            raw, _, _ = fetch(client, source, {}, revision=commit["sha"])
+            for row in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))):
+                identifier = "ASVS-5.0.0-" + row["req_id"].strip()
+                items.append(
+                    catalog.Advisory(
+                        identifier=identifier,
+                        title=row["chapter_name"] + " / " + row["section_name"],
+                        description=row["req_description"],
+                        modified=commit["commit"]["committer"]["date"],
+                        references=[
+                            f"https://github.com/OWASP/ASVS/blob/{commit['sha']}/{ASVS_PATH}",
+                            "https://creativecommons.org/licenses/by-sa/4.0/",
+                        ],
+                    )
+                )
+            if not items or len({i.identifier for i in items}) != len(items):
+                raise ValueError("Invalid ASVS records")
+            return items, etag, None, now.isoformat()
+        if source == "osv":
+            if not WATCH:
+                raise ValueError("OSV watchlist is empty")
+            for number, key in enumerate(WATCH):
+                if number:
+                    time.sleep(1)
+                record, _, _ = fetch(client, source, {}, watch_id=key)
+                if record["id"] != key:
+                    raise ValueError("Unexpected OSV identifier")
+                items.append(catalog.osv(record))
+            return items, None, None, now.isoformat()
+        if source == "cwe":
+            data, etag, _ = fetch(client, source, {}, feed["etag"])
+            if data is None:
+                return None, etag, None, now.isoformat()
+            items = list(cwe_index(data))
+            if not items:
+                raise ValueError("Empty CWE catalog")
+            return items, etag, None, now.isoformat()
         if source == "kev":
             data, etag, _ = fetch(client, source, {}, feed["etag"])
             if data is None:
@@ -85,7 +179,9 @@ def load(source, feed):
             return items, etag, None, now.isoformat()
 
         def stamp(dt):
-            return dt.isoformat(timespec="seconds").replace("+00:00", "Z")
+            return dt.isoformat(
+                timespec="milliseconds" if source == "nvd" else "seconds"
+            ).replace("+00:00", "Z")
 
         if source == "github":
             params = {
@@ -117,6 +213,17 @@ def load(source, feed):
             else:
                 if data["startIndex"] != params["startIndex"]:
                     raise ValueError("Bad offset")
+                # Large NVD bulk revisions can exceed the per-run page budget.
+                if not page:
+                    while data["totalResults"] > 6000 and end - start > timedelta(
+                        minutes=15
+                    ):
+                        end = start + (end - start) / 2
+                        params["lastModEndDate"] = stamp(end)
+                        time.sleep(7)
+                        data, _, _ = fetch(client, source, params)
+                        if data["startIndex"] != 0:
+                            raise ValueError("Bad first page")
                 rows = data["vulnerabilities"]
                 items.extend(catalog.nvd(row) for row in rows)
                 params["startIndex"] += len(rows)
@@ -163,15 +270,15 @@ def sync(source, manual=False):
             if items is not None:
                 for item in items:
                     changed += catalog.save(db, source, item)
-                if source == "kev":
+                if source in ("kev", "cwe", "osv", "asvs"):
                     current = {i.identifier for i in items}
                     for row in db.execute(
-                        "SELECT identifier FROM advisory WHERE source='kev'"
+                        "SELECT identifier FROM advisory WHERE source=?", (source,)
                     ).fetchall():
                         if row["identifier"] not in current:
                             db.execute(
-                                "DELETE FROM advisory WHERE source='kev' AND identifier=?",
-                                (row["identifier"],),
+                                "DELETE FROM advisory WHERE source=? AND identifier=?",
+                                (source, row["identifier"]),
                             )
                             changed += 1
             finished = int(time.time())

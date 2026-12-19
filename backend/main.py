@@ -459,6 +459,17 @@ def metrics(request: Request):
         for name in ("records", "traces", "reviews", "snapshots"):
             count = db.execute(f"SELECT count(*) AS n FROM {name}").fetchone()["n"]
             lines.append(f"vulngraph_{name} {count}")
+        for feed in db.execute(
+            "SELECT source,last_success,last_error,enabled FROM feed ORDER BY source"
+        ):
+            labels = 'source="' + feed["source"] + '"'
+            lines.append(
+                f'vulngraph_feed_last_success_seconds{{{labels}}} {feed["last_success"] or 0}'
+            )
+            lines.append(
+                f'vulngraph_feed_failed{{{labels}}} {int(bool(feed["last_error"]))}'
+            )
+            lines.append(f'vulngraph_feed_scheduled{{{labels}}} {feed["enabled"]}')
     return Response("\n".join(lines) + "\n", media_type="text/plain")
 
 
@@ -579,6 +590,8 @@ def pin_advisory(sid: int, source: str, identifier: str, request: Request):
         if item["withdrawn"]:
             raise HTTPException(409, "Advisory withdrawn")
         citation = f"{source} | {item['modified']}"
+        if source == "asvs":
+            citation = f"OWASP ASVS 5.0.0, normalized excerpt, CC BY-SA 4.0 | {item['modified']}"
         summary = " ".join(
             [*item["aliases"], *item["cwes"], item["title"], item["description"]]
         )

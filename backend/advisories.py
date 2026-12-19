@@ -5,7 +5,7 @@ from .store import database, distributed
 from . import catalog, feeds
 
 router = APIRouter(prefix="/api/v1/advisories", tags=["Advisories"])
-Source = Literal["kev", "github", "nvd"]
+Source = Literal["kev", "github", "nvd", "osv", "cwe", "asvs"]
 
 
 def admin(request):
@@ -29,6 +29,7 @@ def status():
     with database() as db:
         return dict(
             scheduling=distributed,
+            watch_count=len(feeds.WATCH),
             interval=feeds.INTERVAL,
             sources=[
                 dict(r)
@@ -54,6 +55,8 @@ def status():
 @router.post("/{source}/schedule")
 def schedule(source: Source, enabled: bool, request: Request):
     admin(request)
+    if enabled and source == "osv" and not feeds.WATCH:
+        raise HTTPException(409, "Configure OSV_WATCH_IDS first")
     if not distributed:
         raise HTTPException(409, "Scheduling requires Celery and PostgreSQL")
     with database() as db:
@@ -64,6 +67,8 @@ def schedule(source: Source, enabled: bool, request: Request):
 @router.post("/{source}/sync", status_code=202)
 def synchronize(source: Source, request: Request, background: BackgroundTasks):
     admin(request)
+    if source == "osv" and not feeds.WATCH:
+        raise HTTPException(409, "Configure OSV_WATCH_IDS first")
     with database() as db:
         entry = db.execute("SELECT * FROM feed WHERE source=?", (source,)).fetchone()
         now = int(time.time())

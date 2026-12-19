@@ -5,6 +5,9 @@ const names = {
   github: "GitHub Reviewed",
   kev: "CISA KEV",
   nvd: "NVD",
+  asvs: "OWASP ASVS 5.0.0",
+  cwe: "MITRE CWE index",
+  osv: "OSV watchlist",
   "offline-osv": "OSV import",
   "offline-nvd": "NVD import",
   "offline-reference": "Reference import",
@@ -83,6 +86,13 @@ export function Catalog({
               <section key={f.source}>
                 <h2>{names[f.source]}</h2>
                 <output>{feed.counts[f.source] || 0}</output>
+                {f.source === "osv" && (
+                  <p>
+                    {feed.watch_count
+                      ? feed.watch_count + " configured IDs"
+                      : "Set OSV_WATCH_IDS to enable refresh."}
+                  </p>
+                )}
                 <p>
                   {f.lease * 1000 > Date.now()
                     ? "Syncing"
@@ -107,7 +117,11 @@ export function Catalog({
                 {admin && (
                   <div className="row">
                     <button
-                      disabled={busy || f.lease * 1000 > Date.now()}
+                      disabled={
+                        busy ||
+                        f.lease * 1000 > Date.now() ||
+                        (f.source === "osv" && !feed.watch_count)
+                      }
                       onClick={() =>
                         run(async () => {
                           await api("/advisories/" + f.source + "/sync", {});
@@ -122,7 +136,12 @@ export function Catalog({
                     </button>
                     {feed.scheduling && (
                       <button
-                        disabled={busy}
+                        disabled={
+                          busy ||
+                          (f.source === "osv" &&
+                            !feed.watch_count &&
+                            !f.enabled)
+                        }
                         onClick={() =>
                           run(async () => {
                             await api(
@@ -150,6 +169,8 @@ export function Catalog({
             This product uses data from the NVD API but is not endorsed or
             certified by the NVD. GitHub advisory data is distributed under{" "}
             <Citation url="https://creativecommons.org/licenses/by/4.0/" />.
+            OWASP ASVS requirements are normalized from the OWASP project under{" "}
+            <Citation url="https://creativecommons.org/licenses/by-sa/4.0/" />.
           </p>
           <details>
             <summary>Sync history · latest 30 runs</summary>
