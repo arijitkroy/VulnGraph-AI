@@ -32,18 +32,20 @@ hashes = " ".join(
     if s
 )
 from .inventory import ingest, digest, clean
-from .evidence import records, save, search, embed, chat
+from .evidence import records, save, search, embed
 from .reports import export
 from .sources import GitSource, acquire
 from .advisories import router as advisory_routes
 from .dependencies import review as package_review
 from .risk import Context, score, CUTS
 from .findings import annotate, compare_findings
+from . import preferences
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
 if not roles["admin"]:
     raise RuntimeError("Configure ADMIN_HASH")
 initialize()
+policy, policy_version = preferences.load()
 app = FastAPI(
     title="VulnGraph AI",
     openapi_url="/api/v1/openapi.json",
@@ -139,19 +141,24 @@ def authenticate(data):
         raise HTTPException(429, "Wait one minute")
     attempts.append(now)
     try:
-        if not roles[data.role]:
+        if (
+            not roles[data.role]
+            or (data.role == "viewer" and not policy.allow_viewer)
+            or (data.role == "reviewer" and not policy.allow_reviewer)
+        ):
             raise HTTPException(401, "Login failed")
         PasswordHasher().verify(roles[data.role], data.password)
     except VerificationError:
         raise HTTPException(401, "Login failed")
     token = secrets.token_urlsafe(32)
-    sessions[token] = (data.role, now + 3600)
+    sessions[token] = (data.role, now + policy.session_minutes * 60)
     return {"token": token}
 
 
 @app.post(base + "/logout")
 def logout(request: Request):
-    sessions.pop(request.state.token, None)
+    with auth_lock:
+        sessions.pop(request.state.token, None)
 
 
 @app.get(base + "/health")
@@ -166,16 +173,68 @@ def settings(request: Request):
     return dict(
         role=request.state.actor,
         embedding=embed,
-        chat=chat,
-        workspace="local",
+        chat=policy.model,
+        workspace=policy.label,
+        policy=policy.model_dump(),
+        version=policy_version,
+        models=preferences.models,
+        context_ceiling=preferences.ceiling,
+        provider=(
+            "BGE"
+            if distributed and os.getenv("EMBED_URL")
+            else "Ollama" if embed else "disabled"
+        ),
+        configured_roles=(
+            [k for k, v in roles.items() if v] if request.state.actor == "admin" else []
+        ),
         risk_thresholds=CUTS,
         stack="postgres" if distributed else "sqlite",
         symbol_embeddings=navigation.semantic if distributed else False,
-        modes=["sparse", "graph"]
-        + (["dense", "hybrid"] if embed else [])
-        + (["adaptive", "corrective", "reranked"] if distributed else []),
-        max_upload=8000000,
+        modes=preferences.modes,
+        max_upload=policy.upload_bytes,
     )
+
+
+@app.put(base + "/settings")
+def change_settings(data: preferences.Update, request: Request):
+    global policy, policy_version
+    require(request)
+    if (
+        data.mode not in preferences.modes
+        or (data.model and data.model not in preferences.models)
+        or data.context_chars > preferences.ceiling
+    ):
+        raise HTTPException(422, "Selection exceeds deployment settings")
+    updated = preferences.Policy.model_validate(data.model_dump(exclude={"version"}))
+    with auth_lock:
+        with database() as db:
+            if not db.execute(
+                "UPDATE console_policy SET body=?,version=version+1 WHERE id=1 AND version=?",
+                (updated.model_dump_json(), data.version),
+            ).rowcount:
+                raise HTTPException(409, "Settings changed. Reload before saving.")
+        policy, policy_version = updated, data.version + 1
+        for token, (actor, expiry) in list(sessions.items()):
+            if (actor == "viewer" and not updated.allow_viewer) or (
+                actor == "reviewer" and not updated.allow_reviewer
+            ):
+                sessions.pop(token, None)
+            else:
+                sessions[token] = (
+                    actor,
+                    min(expiry, time.monotonic() + updated.session_minutes * 60),
+                )
+    return settings(request)
+
+
+@app.post(base + "/sessions/revoke")
+def revoke_sessions(request: Request):
+    require(request)
+    with auth_lock:
+        for token in list(sessions):
+            if token != request.state.token:
+                sessions.pop(token, None)
+    return {"revoked": True}
 
 
 @app.get(base + "/services")
@@ -283,6 +342,8 @@ async def import_git(source: GitSource, request: Request):
 
 
 def queue_snapshot(name, revision, raw, origin=None):
+    if len(raw) > policy.upload_bytes:
+        raise HTTPException(413, "Archive exceeds workspace upload limit")
     if distributed:
         try:
             with database() as db:
@@ -486,6 +547,8 @@ def delete(sid: int, request: Request):
 @app.post(route + "/records")
 def add(sid: int, doc: dict, request: Request):
     require(request)
+    if doc.get("version") == "2.1.0" and not policy.allow_sarif:
+        raise HTTPException(403, "SARIF imports disabled for workspace")
     with database() as db:
         row = snapshot(db, sid)
         try:
@@ -702,13 +765,21 @@ def ask(sid: int, data: Query, request: Request):
         try:
             if distributed:
                 trace = retrieval.search(
-                    sid, clean(data.query), data.mode, items, data.kind
+                    sid,
+                    clean(data.query),
+                    data.mode,
+                    items,
+                    data.kind,
+                    model=policy.model,
+                    limit=policy.context_chars,
                 )
             else:
                 trace = search(
                     clean(data.query),
                     data.mode,
                     [x for x in items if data.kind == "all" or x["kind"] == data.kind],
+                    model=policy.model,
+                    limit=policy.context_chars,
                 )
         except Exception:
             raise HTTPException(

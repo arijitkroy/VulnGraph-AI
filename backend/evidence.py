@@ -104,7 +104,7 @@ def words(s):
     return Counter(re.findall(r"[\w.-]+", s.lower()))
 
 
-def search(query, mode, items):
+def search(query, mode, items, *, model=chat, limit=12000):
     start = time.monotonic()
     docs = [
         " ".join(
@@ -148,12 +148,18 @@ def search(query, mode, items):
                 ranks[i] += 0.004
                 expanded += 1
     top = ranks.most_common(5)
-    context = [docs[i] for i, _ in top]
+    context = []
+    for i, _ in top:
+        if limit < 128:
+            break
+        context.append(docs[i][:limit])
+        limit -= len(context[-1])
+    top = top[: len(context)]
     answer = None
-    if chat and top:
+    if model and top:
         result = ollama(
             "chat",
-            model=chat,
+            model=model,
             stream=False,
             format=Answer.model_json_schema(),
             options={"temperature": 0, "num_predict": 500},
@@ -175,7 +181,7 @@ def search(query, mode, items):
         id=uuid.uuid4().hex,
         query=clean(query),
         mode=mode,
-        model=chat,
+        model=model,
         embedding=embed,
         expanded=expanded,
         context=context,

@@ -69,7 +69,7 @@ def reference_ids(text):
     return {m.upper() for m in identifier.findall(text)}
 
 
-def search(sid, query, mode, items, kind):
+def search(sid, query, mode, items, kind, *, model=chat, limit=budget):
     t = time.monotonic()
     docs = {
         x["key"]: indexes.document(x)
@@ -168,7 +168,7 @@ def search(sid, query, mode, items, kind):
     elapsed = time.monotonic()
     context = []
     hits = []
-    remaining = budget
+    remaining = limit
     for key in sorted(candidates, key=lambda k: scores[k], reverse=True):
         item = metadata[key]
         text = docs[key]
@@ -208,10 +208,10 @@ def search(sid, query, mode, items, kind):
     elif not any(set(words(query)).intersection(words(c)) for c in context):
         reason = "Semantic matches lack literal corroboration"
     answer = None
-    if chat and not reason:
+    if model and not reason:
         result = ollama(
             "chat",
-            model=chat,
+            model=model,
             stream=False,
             format=Answer.model_json_schema(),
             options={"temperature": 0, "num_predict": 500},
@@ -244,13 +244,13 @@ def search(sid, query, mode, items, kind):
         corrections=corrections,
         signals=signals,
         context=context,
-        characters=budget - remaining,
+        characters=limit - remaining,
         hits=hits,
         expanded=expanded,
         answer=answer,
         inconclusive=reason,
         embedding=embed,
-        model=chat,
+        model=model,
         index=indexes.config,
         reranker=("cross-encoder" if cross else "term coverage") if reranked else None,
         retrieval_ms=round(1000 * (before - t)),
