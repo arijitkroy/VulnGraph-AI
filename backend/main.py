@@ -369,9 +369,9 @@ def delete(sid: int, request: Request):
 def add(sid: int, doc: dict, request: Request):
     require(request)
     with database() as db:
-        files = snapshot(db, sid)["inventory"]["files"]
+        row = snapshot(db, sid)
         try:
-            count = save(db, sid, doc, files)
+            count = save(db, sid, doc, row)
             if count and distributed:
                 enqueue(db, sid, "index")
             return {"added": count}
@@ -383,7 +383,10 @@ def add(sid: int, doc: dict, request: Request):
             AttributeError,
             OverflowError,
         ):
-            raise HTTPException(422, "Invalid document or unmatched SARIF location")
+            raise HTTPException(
+                422,
+                "Invalid document. Check SARIF repository, revision, artifact hashes, rule indices and location ranges.",
+            )
 
 
 class Review(BaseModel):
@@ -601,7 +604,7 @@ def pin_advisory(sid: int, source: str, identifier: str, request: Request):
             "text": summary,
             "remediation": item["remediation"] or "",
         }
-        count = save(db, sid, {"documents": [doc]}, row["inventory"]["files"])
+        count = save(db, sid, {"documents": [doc]}, row)
         if count and distributed:
             enqueue(db, sid, "index")
         return {"added": count}

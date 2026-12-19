@@ -1,51 +1,14 @@
 import json, re, os, time, uuid
 from collections import Counter
-from urllib.parse import unquote
+from .findings import sarif, annotate
 import httpx
 from pydantic import BaseModel, Field
-from .inventory import clean, digest, safe
+from .inventory import clean, digest
 
 
-def normalize(doc, files):
+def normalize(doc, snapshot):
     if doc.get("version") == "2.1.0":
-        for run in doc["runs"]:
-            driver = run["tool"]["driver"]
-            rules = {r["id"]: r for r in driver.get("rules", [])}
-            for result in run["results"]:
-                loc = result["locations"][0]["physicalLocation"]
-                path = safe(unquote(loc["artifactLocation"]["uri"]))
-                line = int(loc["region"]["startLine"])
-                if path not in files or not 1 <= line <= files[path]["lines"]:
-                    raise ValueError()
-                rule = result["ruleId"]
-                meta = rules.get(rule, {})
-                level = result.get(
-                    "level",
-                    meta.get("defaultConfiguration", {}).get("level", "warning"),
-                )
-                priority = {
-                    "error": "High",
-                    "warning": "Medium",
-                    "note": "Low",
-                    "none": "Informational",
-                }[level]
-                yield dict(
-                    kind="finding",
-                    source=clean(driver["name"]),
-                    version=clean(driver.get("version", "unspecified")),
-                    title=clean(rule),
-                    text=clean(result["message"]["text"]),
-                    path=path,
-                    line=line,
-                    level=level,
-                    priority=priority,
-                    fix=clean(
-                        meta.get("help", {}).get(
-                            "text",
-                            "Consult the rule documentation and review manually.",
-                        )
-                    ),
-                )
+        yield from sarif(doc, snapshot)
     else:
         for d in doc["documents"]:
             if not all(
@@ -61,12 +24,16 @@ def normalize(doc, files):
             )
 
 
-def save(db, sid, doc, files):
+def save(db, sid, doc, snapshot):
     count = 0
-    for n, item in enumerate(normalize(doc, files)):
+    total = 0
+    for n, item in enumerate(normalize(doc, snapshot)):
         if n >= 3000:
             raise ValueError()
         body = json.dumps(item, sort_keys=True)
+        total += len(body)
+        if total > 16000000:
+            raise ValueError("Normalized data limit")
         count += db.execute(
             "INSERT INTO records VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
             (sid, digest(body.encode()), item["kind"], body),
@@ -85,6 +52,7 @@ def records(db, sid):
         item = items[row["key"]]
         item["reviews"].append(dict(row))
         item["status"] = row["status"]
+    annotate(db, items.values())
     return list(items.values())
 
 
