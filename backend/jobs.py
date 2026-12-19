@@ -15,8 +15,30 @@ app.conf.update(
     worker_prefetch_multiplier=1,
     accept_content=["json"],
     task_time_limit=900,
-    beat_schedule={"dispatch": {"task": "backend.jobs.dispatch", "schedule": 5.0}},
+    beat_schedule={
+        "dispatch": {"task": "backend.jobs.dispatch", "schedule": 5.0},
+        "advisories": {"task": "backend.jobs.due_advisories", "schedule": 60.0},
+    },
 )
+
+
+@app.task
+def due_advisories():
+    now = int(time.time())
+    with database() as db:
+        rows = db.execute(
+            "SELECT source FROM feed WHERE enabled=1 AND next_run<=? AND lease<=?",
+            (now, now),
+        ).fetchall()
+    for row in rows:
+        refresh_advisory.delay(row["source"], False)
+
+
+@app.task
+def refresh_advisory(source, manual=False):
+    from .feeds import sync
+
+    sync(source, manual)
 
 
 def enqueue(db, sid, action, payload=None):

@@ -35,6 +35,7 @@ from .inventory import ingest, digest, clean
 from .evidence import records, save, search, embed, chat
 from .reports import export
 from .sources import GitSource, acquire
+from .advisories import router as advisory_routes
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
 if not roles["admin"]:
@@ -47,6 +48,7 @@ app = FastAPI(
     redoc_url=None,
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+app.include_router(advisory_routes)
 base = "/api/v1"
 sessions = {}
 attempts = []
