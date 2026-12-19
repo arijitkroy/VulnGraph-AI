@@ -1,0 +1,16 @@
+*
+!backend/
+!backend/*.py
+!frontend/
+!migrations/
+!requirements.txt
+!web/
+web/*
+!web/app/
+!web/package*.json
+!web/next.config.mjs
+web/node_modules/
+web/.next/
+web/out/
+**/__pycache__/
+**/*.pyc

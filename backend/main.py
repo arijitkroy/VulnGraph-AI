@@ -1,0 +1,563 @@
+import json, os, secrets, time, sqlite3, threading
+from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from pydantic import BaseModel, Field
+from .store import database, initialize, distributed
+from pathlib import Path
+import hashlib, base64, re
+import asyncio
+from fastapi.responses import StreamingResponse
+from fastapi.encoders import jsonable_encoder
+
+if distributed:
+    from .jobs import enqueue
+    from . import retrieval, indexes, navigation
+    from psycopg.errors import UniqueViolation
+else:
+    UniqueViolation = sqlite3.IntegrityError
+
+webroot = Path("web/out") if Path("web/out/index.html").exists() else Path("frontend")
+scripts = re.findall(
+    rb"<script[^>]*>(.*?)</script>", (webroot / "index.html").read_bytes(), re.S
+)
+hashes = " ".join(
+    "'sha256-" + base64.b64encode(hashlib.sha256(s).digest()).decode() + "'"
+    for s in scripts
+    if s
+)
+from .inventory import ingest, digest, clean
+from .evidence import records, save, search, embed, chat
+from .reports import export
+from .sources import GitSource, acquire
+
+roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
+if not roles["admin"]:
+    raise RuntimeError("Configure ADMIN_HASH")
+initialize()
+app = FastAPI(
+    title="VulnGraph AI",
+    openapi_url="/api/v1/openapi.json",
+    docs_url=None,
+    redoc_url=None,
+)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+base = "/api/v1"
+sessions = {}
+attempts = []
+pool = ThreadPoolExecutor(1)
+slots = threading.BoundedSemaphore(3)
+inference = threading.Lock()
+auth_lock = threading.Lock()
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    path = request.url.path
+    if request.method not in ("GET", "HEAD"):
+        if request.headers.get("x-console") != "1":
+            return Response(status_code=403)
+        length = request.headers.get("content-length", "")
+        if (
+            not length.isdigit()
+            or int(length) > 8000000
+            or "transfer-encoding" in request.headers
+        ):
+            return Response(status_code=413)
+    if path.startswith(base) and path not in (base + "/login", base + "/health"):
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        actor, expiry = sessions.get(token, (None, 0))
+        if time.monotonic() > expiry:
+            return Response(status_code=401)
+        request.state.actor = actor
+        request.state.token = token
+    started = time.monotonic()
+    response = await call_next(request)
+    if path.startswith(base):
+        print(
+            json.dumps(
+                {
+                    "route": getattr(request.scope.get("route"), "path", "unknown"),
+                    "method": request.method,
+                    "status": response.status_code,
+                    "ms": round((time.monotonic() - started) * 1000, 2),
+                }
+            ),
+            flush=True,
+        )
+    response.headers["Server-Timing"] = f"api;dur={(time.monotonic()-started)*1000:.2f}"
+    response.headers.update(
+        {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": f"default-src 'self'; script-src 'self' {hashes}; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+        }
+    )
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, error):
+    return Response(
+        '{"detail":"Invalid request fields"}', 422, media_type="application/json"
+    )
+
+
+@app.exception_handler(Exception)
+async def failure(request, error):
+    return Response('{"detail":"Operation failed"}', 500, media_type="application/json")
+
+
+class Login(BaseModel):
+    role: Literal["admin", "reviewer", "viewer"]
+    password: str = Field(max_length=256)
+
+
+@app.post(base + "/login")
+def login(data: Login):
+    with auth_lock:
+        return authenticate(data)
+
+
+def authenticate(data):
+    now = time.monotonic()
+    for key, (_, expiry) in list(sessions.items()):
+        if expiry <= now:
+            sessions.pop(key, None)
+    attempts[:] = [t for t in attempts if now - t < 60]
+    if len(attempts) >= 8:
+        raise HTTPException(429, "Wait one minute")
+    attempts.append(now)
+    try:
+        if not roles[data.role]:
+            raise HTTPException(401, "Login failed")
+        PasswordHasher().verify(roles[data.role], data.password)
+    except VerificationError:
+        raise HTTPException(401, "Login failed")
+    token = secrets.token_urlsafe(32)
+    sessions[token] = (data.role, now + 3600)
+    return {"token": token}
+
+
+@app.post(base + "/logout")
+def logout(request: Request):
+    sessions.pop(request.state.token, None)
+
+
+@app.get(base + "/health")
+def health():
+    with database() as db:
+        db.execute("SELECT 1")
+    return {"database": "ready"}
+
+
+@app.get(base + "/settings")
+def settings(request: Request):
+    return dict(
+        role=request.state.actor,
+        embedding=embed,
+        chat=chat,
+        workspace="local",
+        stack="postgres" if distributed else "sqlite",
+        symbol_embeddings=navigation.semantic if distributed else False,
+        modes=["sparse", "graph"]
+        + (["dense", "hybrid"] if embed else [])
+        + (["adaptive", "corrective", "reranked"] if distributed else []),
+        max_upload=8000000,
+    )
+
+
+def require(request, allowed=("admin",)):
+    if request.state.actor not in allowed:
+        raise HTTPException(403, "Insufficient role")
+
+
+def snapshot(db, sid):
+    row = db.execute(
+        "SELECT * FROM snapshots WHERE id=? AND owner='local'", (sid,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Snapshot missing")
+    if row["state"] != "COMPLETED":
+        raise HTTPException(409, "Inventory unavailable")
+    return dict(dict(row), inventory=json.loads(row["inventory"]))
+
+
+@app.get(base + "/snapshots")
+def listing():
+    with database() as db:
+        return [
+            dict(r)
+            for r in db.execute(
+                "SELECT id,name,revision,created,state,digest,origin FROM snapshots WHERE owner='local' ORDER BY id DESC"
+            )
+        ]
+
+
+@app.post(base + "/snapshots", status_code=202)
+async def upload(request: Request, name: str, revision: str):
+    require(request)
+    if not all(0 < len(x.strip()) <= 100 and x.isprintable() for x in (name, revision)):
+        raise HTTPException(422, "Invalid labels")
+    raw = await request.body()
+    return queue_snapshot(name, revision, raw)
+
+
+git_lock = asyncio.Lock()
+
+
+def known_commit(repository, commit):
+    with database() as db:
+        row = db.execute(
+            "SELECT id,state FROM snapshots WHERE owner='local' AND name=? AND revision=? AND origin IS NOT NULL",
+            (repository, commit),
+        ).fetchone()
+        if row and row["state"] not in ("COMPLETED", "QUEUED", "PARSING"):
+            raise HTTPException(
+                409, "Remove the previous unsuccessful snapshot before retrying"
+            )
+        return row["id"] if row else None
+
+
+@app.post(base + "/git", status_code=202)
+async def import_git(source: GitSource, request: Request):
+    require(request)
+    if git_lock.locked():
+        raise HTTPException(429, "Git download in progress")
+    async with git_lock:
+        commit, raw, existing = await acquire(source, known_commit)
+        if existing is not None:
+            return {"id": existing, "unchanged": True}
+        return queue_snapshot(source.repository, commit, raw, source.model_dump_json())
+
+
+def queue_snapshot(name, revision, raw, origin=None):
+    if distributed:
+        try:
+            with database() as db:
+                db.execute("SELECT pg_advisory_xact_lock(-42)")
+                if (
+                    db.execute(
+                        "SELECT count(*) AS n FROM jobs WHERE payload IS NOT NULL"
+                    ).fetchone()["n"]
+                    >= 8
+                ):
+                    raise HTTPException(429, "Upload queue full")
+                sid = db.execute(
+                    "INSERT INTO snapshots(owner,name,revision,digest,origin) VALUES('local',?,?,?,?) RETURNING id",
+                    (name, revision, digest(raw), origin),
+                ).fetchone()["id"]
+                enqueue(db, sid, "parse", raw)
+            return {"id": sid}
+        except UniqueViolation:
+            raise HTTPException(409, "Revision already exists")
+    if not slots.acquire(False):
+        raise HTTPException(429, "Queue full")
+    try:
+        with database() as db:
+            sid = db.execute(
+                "INSERT INTO snapshots(owner,name,revision,digest,origin) VALUES('local',?,?,?,?)",
+                (name, revision, digest(raw), origin),
+            ).lastrowid
+        pool.submit(ingest, sid, raw).add_done_callback(lambda _: slots.release())
+    except Exception as e:
+        slots.release()
+        if isinstance(e, sqlite3.IntegrityError):
+            raise HTTPException(409, "Revision already exists")
+        raise
+    return {"id": sid}
+
+
+route = base + "/snapshots/{sid}"
+
+
+@app.get(route)
+def detail(sid: int):
+    with database() as db:
+        return dict(snapshot(db, sid), records=records(db, sid))
+
+
+@app.get(route + "/chunks")
+def chunks(sid: int, q: str = "", language: str = "", offset: int = 0, limit: int = 50):
+    if not 1 <= limit <= 200 or offset < 0 or len(q) > 200:
+        raise HTTPException(422, "Invalid pagination or query")
+    with database() as db:
+        row = snapshot(db, sid)
+    output = []
+    count = 0
+    for path, info in sorted(row["inventory"]["files"].items()):
+        if language and language != info["language"]:
+            continue
+        for chunk in info.get("chunks", []):
+            if (
+                q.casefold()
+                not in (path + " " + chunk["symbol"] + " " + chunk["type"]).casefold()
+            ):
+                continue
+            if offset <= count < offset + limit:
+                output.append(
+                    dict(
+                        chunk,
+                        repository=row["name"],
+                        snapshot=sid,
+                        revision=row["revision"],
+                        file_path=path,
+                        language=info["language"],
+                        imports=info["imports"],
+                    )
+                )
+            count += 1
+    return {"items": output, "total": count, "offset": offset}
+
+
+@app.post(route + "/symbols")
+def symbols(sid: int, query: str):
+    if not distributed:
+        raise HTTPException(409, "Distributed profile required")
+    if not 1 <= len(query.strip()) <= 180:
+        raise HTTPException(422, "Invalid search")
+    with database() as db:
+        inventory = snapshot(db, sid)["inventory"]
+        if not db.execute(
+            "SELECT 1 FROM jobs j JOIN indexed i ON i.snapshot=j.snapshot WHERE j.snapshot=? AND j.action='index' AND j.state='COMPLETED' AND i.navigation=?",
+            (sid, navigation.collection),
+        ).fetchone():
+            raise HTTPException(409, "Wait for indexing or reindex this snapshot")
+    if not any(navigation.labels(inventory)):
+        return []
+    try:
+        return navigation.lookup(sid, inventory, query)
+    except Exception:
+        raise HTTPException(
+            502, "Navigation index unavailable. Check services and reindex."
+        )
+
+
+@app.post(route + "/cancel")
+def cancel(sid: int, request: Request):
+    require(request)
+    with database() as db:
+        if not db.execute(
+            "UPDATE snapshots SET state='CANCELLED' WHERE id=? AND state IN ('QUEUED','PARSING')",
+            (sid,),
+        ).rowcount:
+            raise HTTPException(409, "Job ended")
+        if distributed:
+            db.execute("DELETE FROM jobs WHERE snapshot=? AND action='parse'", (sid,))
+
+
+@app.delete(route)
+def delete(sid: int, request: Request):
+    require(request)
+    with database() as db:
+        if (
+            db.execute("DELETE FROM snapshots WHERE id=?", (sid,)).rowcount
+            and distributed
+        ):
+            enqueue(db, sid, "purge")
+
+
+@app.post(route + "/records")
+def add(sid: int, doc: dict, request: Request):
+    require(request)
+    with database() as db:
+        files = snapshot(db, sid)["inventory"]["files"]
+        try:
+            count = save(db, sid, doc, files)
+            if count and distributed:
+                enqueue(db, sid, "index")
+            return {"added": count}
+        except (
+            TypeError,
+            ValueError,
+            IndexError,
+            KeyError,
+            AttributeError,
+            OverflowError,
+        ):
+            raise HTTPException(422, "Invalid document or unmatched SARIF location")
+
+
+class Review(BaseModel):
+    status: Literal[
+        "Potential",
+        "Inconclusive",
+        "Dismissed",
+        "Resolved",
+        "Accepted risk",
+        "Evidence-supported",
+    ]
+    note: str = Field(min_length=1, max_length=1200)
+
+
+@app.post(route + "/review/{key}")
+def review(sid: int, key: str, data: Review, request: Request):
+    require(request, ("admin", "reviewer"))
+    with database() as db:
+        if not db.execute(
+            "INSERT INTO reviews(snapshot,key,actor,status,note) SELECT snapshot,key,?,?,? FROM records WHERE snapshot=? AND key=? AND kind='finding'",
+            (request.state.actor, data.status, clean(data.note), sid, key),
+        ).rowcount:
+            raise HTTPException(404, "Finding missing")
+
+
+@app.get(base + "/jobs")
+def jobs():
+    with database() as db:
+        if distributed:
+            return db.execute(
+                "SELECT snapshot,action,state,attempts,updated,error,duration_ms FROM jobs ORDER BY updated DESC LIMIT 100"
+            ).fetchall()
+        return [
+            dict(r)
+            for r in db.execute(
+                "SELECT id AS snapshot,state,'parse' AS action FROM snapshots ORDER BY id DESC LIMIT 100"
+            )
+        ]
+
+
+@app.get(base + "/jobs/events")
+async def job_events(request: Request):
+    async def changes():
+        previous = None
+        for _ in range(60):
+            if (
+                await request.is_disconnected()
+                or sessions.get(request.state.token, ("", 0))[1] < time.monotonic()
+            ):
+                break
+            current = json.dumps(jsonable_encoder(await asyncio.to_thread(jobs)))
+            if current != previous:
+                yield "event: jobs\ndata: " + current + "\n\n"
+                previous = current
+            else:
+                yield ": heartbeat\n\n"
+            await asyncio.sleep(3)
+
+    return StreamingResponse(changes(), media_type="text/event-stream")
+
+
+@app.get(base + "/metrics")
+def metrics(request: Request):
+    require(request)
+    lines = []
+    with database() as db:
+        table = "jobs" if distributed else "snapshots"
+        for row in db.execute(
+            f"SELECT state,count(*) AS n FROM {table} GROUP BY state"
+        ):
+            state = re.sub("[^A-Z_]", "", row["state"].split(":")[0])
+            lines.append(f'vulngraph_jobs{{state="{state}"}} {row["n"]}')
+        for name in ("records", "traces", "reviews", "snapshots"):
+            count = db.execute(f"SELECT count(*) AS n FROM {name}").fetchone()["n"]
+            lines.append(f"vulngraph_{name} {count}")
+    return Response("\n".join(lines) + "\n", media_type="text/plain")
+
+
+@app.post(base + "/jobs/{sid}/retry")
+def retry(sid: int, request: Request):
+    require(request)
+    with database() as db:
+        if (
+            not distributed
+            or not db.execute(
+                "UPDATE jobs SET generation=generation+1,state='QUEUED',updated=now(),attempts=0,error=NULL WHERE snapshot=? AND state='FAILED' AND action IN ('purge','index')",
+                (sid,),
+            ).rowcount
+        ):
+            raise HTTPException(409, "Only failed purge and index jobs are retryable")
+    return {"state": "QUEUED"}
+
+
+@app.post(route + "/index", status_code=202)
+def reindex(sid: int, request: Request):
+    require(request)
+    if not distributed:
+        raise HTTPException(409, "Distributed profile required")
+    with database() as db:
+        db.execute("SELECT id FROM snapshots WHERE id=? FOR UPDATE", (sid,))
+        snapshot(db, sid)
+        enqueue(db, sid, "index")
+    return {"state": "QUEUED"}
+
+
+class Query(BaseModel):
+    query: str = Field(min_length=1, max_length=400)
+    mode: Literal[
+        "sparse", "dense", "hybrid", "graph", "adaptive", "corrective", "reranked"
+    ]
+    kind: Literal["finding", "knowledge", "all"] = "all"
+
+
+@app.post(route + "/search")
+def ask(sid: int, data: Query, request: Request):
+    if data.mode in ("dense", "hybrid") and not embed:
+        raise HTTPException(409, "Configure EMBED_MODEL")
+    if not inference.acquire(False):
+        raise HTTPException(429, "Search busy")
+    try:
+        with database() as db:
+            snapshot(db, sid)
+            items = records(db, sid)
+            if (
+                distributed
+                and items
+                and not db.execute(
+                    "SELECT 1 FROM indexed i JOIN jobs j ON j.snapshot=i.snapshot WHERE i.snapshot=? AND i.config=? AND j.state='COMPLETED' AND j.action='index'",
+                    (sid, indexes.config),
+                ).fetchone()
+            ):
+                raise HTTPException(
+                    409, "Index pending or outdated. Check jobs or reindex."
+                )
+            if not distributed and data.mode in ("adaptive", "corrective", "reranked"):
+                raise HTTPException(409, "Distributed profile required")
+        try:
+            if distributed:
+                trace = retrieval.search(
+                    sid, clean(data.query), data.mode, items, data.kind
+                )
+            else:
+                trace = search(
+                    clean(data.query),
+                    data.mode,
+                    [x for x in items if data.kind == "all" or x["kind"] == data.kind],
+                )
+        except Exception:
+            raise HTTPException(
+                502,
+                "Check indexes, model availability, context size and response schema",
+            )
+        with database() as db:
+            db.execute(
+                "INSERT INTO traces(snapshot,actor,body) VALUES(?,?,?)",
+                (sid, request.state.actor, json.dumps(trace)),
+            )
+        return trace
+    finally:
+        inference.release()
+
+
+@app.get(route + "/history")
+def history(sid: int, request: Request):
+    with database() as db:
+        return [
+            json.loads(r["body"])
+            for r in db.execute(
+                "SELECT body FROM traces WHERE snapshot=? AND actor=? ORDER BY rowid DESC LIMIT 50",
+                (sid, request.state.actor),
+            )
+        ]
+
+
+@app.get(route + "/report/{fmt}")
+def report(sid: int, fmt: Literal["json", "html", "md", "pdf", "sarif", "cdx"]):
+    return export(detail(sid), fmt)
+
+
+app.mount("/", StaticFiles(directory=webroot, html=True))

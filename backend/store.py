@@ -1,0 +1,49 @@
+import os, sqlite3
+from pathlib import Path
+from contextlib import contextmanager
+
+distributed = bool(os.getenv("PGHOST"))
+root = Path(os.getenv("DATA_DIR", "data"))
+root.mkdir(mode=0o700, exist_ok=True)
+
+
+@contextmanager
+def database():
+    if distributed:
+        from .postgres import pool, Session
+
+        with pool(os.getpid()).connection() as connection:
+            yield Session(connection)
+        return
+    db = sqlite3.connect(root / "console.db", timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+def initialize():
+    with database() as db:
+        if distributed:
+            db.execute("SELECT pg_advisory_xact_lock(174631)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS schema_versions(name text primary key)"
+            )
+            for file in sorted(Path("migrations/postgres").glob("*.sql")):
+                if not db.execute(
+                    "SELECT 1 FROM schema_versions WHERE name=?", (file.name,)
+                ).fetchone():
+                    db.execute(file.read_text())
+                    db.execute("INSERT INTO schema_versions VALUES(?)", (file.name,))
+            return
+        db.execute("PRAGMA journal_mode=WAL")
+        if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+            db.executescript(Path("migrations/001.sql").read_text())
+        if db.execute("PRAGMA user_version").fetchone()[0] == 1:
+            db.executescript(Path("migrations/002.sql").read_text())
+        db.execute(
+            "UPDATE snapshots SET state='INTERRUPTED' WHERE state IN ('QUEUED','PARSING')"
+        )

@@ -1,0 +1,38 @@
+# Implementation completion report
+
+**Partial defensive review platform. No independent testing or benchmarking.**
+
+| Area | Implemented | Limitations |
+|---|---|---|
+| Dashboard | Next.js 16.5.3 App Router, React 19.3.1, static export, same-origin FastAPI, ten views, filters and downloads | Custom CSS and SVG. No Monaco, light theme or live configuration editing |
+| Metadata | PostgreSQL 17, Psycopg 3.2.9 connection pools, ordered SQL migrations, SQLite fallback | No automatic data transfer, SQLAlchemy or Alembic |
+| Jobs | Celery 5.7.0, Redis 7.4 broker, PostgreSQL job generations, cancellation, limited retry, scheduler, SSE, counters and request timing | Latest job per snapshot, no full job archive, reports and queries synchronous |
+| Ingestion | GitHub API commit pinning and sync, optional repository-specific token, browser folder picker, ZIP, TAR and gzip TAR | No general Git transports, submodules or scheduled synchronization |
+| Structure | Tree-sitter 0.25.2 with ten pinned language grammars, declaration groups, content hashes, nested spans, metadata search and incremental file reuse | Partial grammar coverage, no retained source bodies, resolved call graph or code-content embeddings |
+| Navigation | Snapshot change summaries and a separate Qdrant symbol index with baseline vector reuse | Dense labels opt in. Search is restricted to structural metadata |
+| Inventory | Partial npm, Yarn, pnpm, Python, Cargo, Composer, Go, Maven, Gradle and NuGet support, normalized dependency chunks and CycloneDX export | No full resolver, complete transitive graph or automated advisory matching |
+| Evidence | Imported SARIF subset, location checks, deduplication, internal priority, recorded rule guidance and reviews | No automated vulnerability discovery, attack-path analysis, credential detection, exploit verification, CVSS assignment or generated patches |
+| Knowledge | Operator-supplied reference documents, Qdrant 1.15.4 sparse and optional dense vectors, Neo4j 5.26 literal file and reference relationships | No live feeds, scheduled public advisory synchronization or source-level impact analysis |
+| Retrieval | Seven modes over imported records, rank fusion, two-hop graph lookup, optional BGE inference, bounded adaptive correction, structured Ollama summaries, citation checks and JSON traces | No general contradiction detection, token streaming, multi-turn reasoning, arbitrary inference providers or independent validation of statements |
+| Access | Argon2id, memory-only session tokens, admin, reviewer and viewer accounts | Single local workspace, role-level audit identity, no individual account provisioning, tenant isolation or TLS |
+| Reporting | On-demand JSON, Markdown, HTML, PDF, SARIF and CycloneDX | No report history, schema certification or source excerpts |
+
+See [stack details](STACK.md) for service boundaries, optional CPU and GPU configuration, retention and recovery. The base profile avoids a model requirement. Each application service is capped at 1536 MiB. Optional model containers have separate limits. The original SQLite mode remains available for smaller deployments.
+
+## Implementation checks
+
+Used Node 24.21.0, Python 3.12.10 and Docker CLI 29.6.1. Inspected peer requirements, installed pinned frontend dependencies and produced a lockfile. Compiled the Next.js production export and Python sources. Resolved requirements.txt in a clean pip dry run. Parsed base, CPU and GPU Compose configurations with temporary configuration values. Python transitive dependencies and image digests remain unlocked.
+
+The [ingestion guide](INGESTION.md) records the added limits, environment settings, API routes and manual checks. Windows package resolution and Linux x86-64 wheel availability for the pinned parser packages were checked using pip dry runs. The new SQLite and PostgreSQL migrations were not executed. No GitHub repository was fetched and the language grammars were not run.
+
+No tests, benchmarks, target scans, live database migrations, application startup, browser evaluation, container builds, image pulls or model inference were performed in this update. Service tags, platform compatibility, BGE model loading and all runtime paths need independent verification.
+
+## Independent evaluation guide
+
+1. Use disposable local storage and authorized sanitized material. Record versions, model identifiers, hardware, configuration, archive digests and label provenance.
+2. Check role boundaries, deletion, interruption recovery, archive rejection and UI behavior at desktop and mobile sizes. Compare inventory with a manually prepared manifest.
+3. Compare imported locations, review history and file relationships against original records. Validate exported formats with independent readers. Check redaction and PDF character coverage.
+4. Freeze the corpus and independently label relevant record keys for each question before comparing modes. Hold out evaluation repositories and avoid near-duplicate leakage. Save JSON traces, record failed requests separately and compare ranking quality at a fixed cutoff. Have independent reviewers assess citation support and uncertainty.
+5. Measure latency and memory separately for cold and warm runs. Do not attribute upstream scanner accuracy to the console. No evaluation results are included.
+
+6. Validate the PostgreSQL initialization and restart path on disposable volumes. Check worker interruption, repeated imports, model revision changes and eventual graph and vector deletion. Confirm that snapshot filters hold across overlapping record keys and review traces.

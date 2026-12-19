@@ -1,0 +1,70 @@
+# VulnGraph AI
+
+Local console for reviewing existing SARIF findings alongside a repository inventory and operator-supplied references. This is a partial implementation. Read [coverage](COMPLETION.md) and [handling restrictions](SECURITY.md) before use.
+
+## Recommended deployment
+
+Follow [the distributed setup guide](STACK.md) for Next.js, PostgreSQL, Celery, Redis, Qdrant and Neo4j. It covers initial credentials, migration boundaries, optional BGE profiles, job recovery and advanced retrieval.
+
+## Standalone Windows PowerShell setup (SQLite)
+
+Use Python 3.12 from the project root. Keep one Uvicorn process. Run the following in one session.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:ADMIN_HASH = .\.venv\Scripts\python.exe -c "from argon2 import PasswordHasher; import getpass; print(PasswordHasher().hash(getpass.getpass()))"
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8080 --no-access-log --no-proxy-headers
+```
+
+Open http://127.0.0.1:8080 and choose admin. The first startup applies migrations/001.sql to data/console.db. DATA_DIR selects another folder. Native startup reads process variables only. Repeat the password command with REVIEWER_HASH or VIEWER_HASH to enable those accounts before starting.
+
+## Workflow
+
+1. Open Repositories and [choose a GitHub ref, local folder or ZIP/TAR archive](INGESTION.md). Local revision labels are operator assertions. The server records a SHA-256 archive digest. The Next.js build includes the folder picker and GitHub synchronization controls.
+2. Review snapshot changes and parser warnings in Overview. Inspect symbols, imports, structural chunks and manifest entries in Explorer. See [coverage and limits](INGESTION.md#structural-coverage) before interpreting results.
+3. Under Findings import sanitized SARIF 2.1.0. Each result needs ruleId, message.text and a first physical location with relative artifactLocation.uri and region.startLine. Unmatched paths or invalid lines reject the batch. Confirm the revision independently. Rule help supplies guidance. Error, warning, note and none map to High, Medium, Low and Informational. No CVSS is assigned.
+4. Under Knowledge upload JSON with a documents array. Each object requires nonempty string fields id, source and text. An optional remediation string carries guidance. Use licensed, attributed, reviewed material. Imports are snapshot-specific and deduplicated by normalized content. Maximum 3,000 records per request.
+5. Use a finding's review form to append a status and rationale. Use Reports to export the current state. PDF uses standard fonts with limited Unicode coverage. JSON preserves the most detail. CycloneDX 1.5 output covers only parsed locked components. SARIF export is lossy.
+6. Search imported evidence under Assistant. For the distributed profile see [retrieval protocol](STACK.md#retrieval-protocol). In standalone mode, sparse search counts overlapping terms. Dense search uses dot products of Ollama embeddings. Hybrid adds reciprocal ranks with constant 60 over each top 30. Graph mode boosts records sharing files with the top three hits by 0.004. Five records of up to 2,400 characters each form the context. History exposes the latest 50 traces per role and snapshot.
+
+### Standalone model configuration
+
+The default CPU-only profile uses lexical search without model calls. Set EMBED_MODEL to a locally installed Ollama embedding model for dense retrieval (256 records maximum). Set CHAT_MODEL to a local structured-output model for summaries. Use OLLAMA_HOST=127.0.0.1 for native execution or host.docker.internal for Docker Desktop when reachable. Port 11434 is fixed. Keep Ollama private and disable cloud forwarding. GPU selection and memory allocation belong to Ollama. The console requests model unloading after each call. If search returns 502 check model availability, context capacity, JSON schema support, record count and the 60-second HTTP timeout. Clear both model variables and restart for offline lexical operation.
+
+## API
+
+All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. POST /login accepts JSON with role and password. Use Authorization: Bearer followed by the returned token for subsequent requests. GET /openapi.json provides the schema. GET /health checks SQLite. POST /logout invalidates the session.
+
+| Route | Operation |
+|---|---|
+| /settings | GET role and model configuration |
+| /git | POST repository and optional ref for GitHub acquisition |
+| /snapshots/{id}/chunks | GET filtered structural metadata |
+| /snapshots/{id}/symbols | POST distributed navigation query |
+| /snapshots | GET list or POST raw archive with name and revision query parameters |
+| /snapshots/{id} | GET completed inventory and records or DELETE snapshot |
+| /snapshots/{id}/cancel | POST cancellation |
+| /snapshots/{id}/records | POST SARIF or knowledge JSON |
+| /snapshots/{id}/review/{key} | POST status and note |
+| /snapshots/{id}/search | POST query and mode |
+| /snapshots/{id}/history | GET recent traces |
+| /snapshots/{id}/report/{fmt} | GET json, html, md, pdf, sarif or cdx |
+
+```mermaid
+flowchart LR
+ Browser --> FastAPI
+ FastAPI --> Queue --> Parser
+ Parser --> Inventory --> SQLite
+ FastAPI --> SQLite
+ SQLite --> Retrieval --> ReportsUI[Evidence view]
+ Retrieval -. optional .-> Ollama
+ SQLite --> Exports
+```
+
+```mermaid
+erDiagram
+ SNAPSHOT ||--o{ RECORD : contains
+ RECORD ||--o{ REVIEW : receives
+ SNAPSHOT ||--o{ TRACE : scopes
+```

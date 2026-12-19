@@ -1,0 +1,98 @@
+x-runtime: &runtime
+  PGHOST: postgres
+  CHUNK_BYTES: ${CHUNK_BYTES:-8192}
+  EMBED_SYMBOLS: ${EMBED_SYMBOLS:-0}
+  PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+  BROKER_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0
+  VECTOR_KEY: ${VECTOR_KEY:?Set VECTOR_KEY}
+  GRAPH_PASSWORD: ${GRAPH_PASSWORD:?Set GRAPH_PASSWORD}
+  OLLAMA_HOST: host.docker.internal
+  EMBED_MODEL: ${EMBED_MODEL:-}
+  MODEL_REVISION: ${MODEL_REVISION:-1}
+  CHAT_MODEL: ${CHAT_MODEL:-}
+  RERANK_URL: ${RERANK_URL:-}
+  RERANK_WEIGHT: ${RERANK_WEIGHT:-0.45}
+  TRUSTED_SOURCES: ${TRUSTED_SOURCES:-}
+  CONTEXT_CHARS: ${CONTEXT_CHARS:-10000}
+  MIN_COSINE: ${MIN_COSINE:-0.25}
+x-service: &service
+  build: .
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp:size=128m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 1536m
+  cpus: 2
+  pids_limit: 128
+  environment: *runtime
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: vulngraph
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ROOT_PASSWORD:?Set POSTGRES_ROOT_PASSWORD}
+      APP_PASSWORD: ${DB_PASSWORD}
+    volumes: ["pg:/var/lib/postgresql/data","./scripts/create-role.sql:/docker-entrypoint-initdb.d/010-role.sql:ro"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres","-d","vulngraph"]
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    command: ["redis-server","--requirepass","${REDIS_PASSWORD}","--appendonly","yes"]
+    volumes: ["broker:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+  qdrant:
+    image: qdrant/qdrant:v1.15.4
+    environment:
+      QDRANT__SERVICE__API_KEY: ${VECTOR_KEY}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes: ["vectors:/qdrant/storage"]
+  neo4j:
+    image: neo4j:5.26-community
+    environment:
+      NEO4J_AUTH: neo4j/${GRAPH_PASSWORD}
+      NEO4J_server_memory_heap_max__size: 768m
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_pagecache_size: 256m
+    volumes: ["graph:/data"]
+  console:
+    <<: *service
+    environment:
+      <<: *runtime
+      ADMIN_HASH: ${ADMIN_HASH:?Set ADMIN_HASH}
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
+      GITHUB_READ_TOKEN: ${GITHUB_READ_TOKEN:-}
+      REVIEWER_HASH: ${REVIEWER_HASH:-}
+      VIEWER_HASH: ${VIEWER_HASH:-}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health',timeout=3)"]
+      interval: 5s
+      retries: 20
+  worker:
+    <<: *service
+    command: ["celery","-A","backend.jobs:app","worker","--concurrency=1","--loglevel=WARNING"]
+    depends_on:
+      console: {condition: service_healthy}
+      qdrant: {condition: service_started}
+      neo4j: {condition: service_started}
+  scheduler:
+    <<: *service
+    command: ["celery","-A","backend.jobs:app","beat","--schedule=/tmp/beat","--loglevel=WARNING"]
+    depends_on:
+      console: {condition: service_healthy}
+volumes:
+  pg: {}
+  broker: {}
+  graph: {}
+  vectors: {}

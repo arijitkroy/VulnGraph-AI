@@ -1,0 +1,25 @@
+# Offline CPU inference. Supply complete local model directories before startup.
+x-models: &models
+  EMBED_MODEL: BAAI/bge-m3
+  EMBED_URL: http://encoder:80
+  RERANK_URL: http://reranker:80
+x-inference: &inference
+  image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
+  environment:
+    HF_HUB_OFFLINE: "1"
+    HF_HUB_DISABLE_TELEMETRY: "1"
+  command: ["--model-id","/model","--max-client-batch-size","32","--max-batch-tokens","16384"]
+  mem_limit: 5g
+  cpus: 4
+  security_opt: ["no-new-privileges:true"]
+services:
+  encoder:
+    <<: *inference
+    volumes: ["./models/bge-m3:/model:ro"]
+  reranker:
+    <<: *inference
+    volumes: ["./models/bge-reranker-v2-m3:/model:ro"]
+  console:
+    environment: *models
+  worker:
+    environment: *models
