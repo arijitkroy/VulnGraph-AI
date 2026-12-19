@@ -587,6 +587,7 @@ export default function Console() {
               {page === "Overview" && (
                 <>
                   <Dashboard
+                    api={api}
                     {...{ model, findings, select, open }}
                     health={model.health}
                   />

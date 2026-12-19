@@ -81,7 +81,29 @@ function Distribution({ title, rows, pick, color = "#61e4c1" }) {
   );
 }
 
-export default function Dashboard({ model, findings, select, open, health }) {
+export default function Dashboard({
+  api,
+  model,
+  findings,
+  select,
+  open,
+  health,
+}) {
+  const [services, update] = useState(null),
+    [checking, setChecking] = useState(false),
+    [error, setError] = useState("");
+  async function checkServices() {
+    setChecking(true);
+    setError("");
+    update(null);
+    try {
+      update(await api("/services"));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setChecking(false);
+    }
+  }
   const { ready, list, jobs, cfg, review, data } = model;
   const [active, filter] = useState(false),
     [choice, choose] = useState(null);
@@ -226,6 +248,21 @@ export default function Dashboard({ model, findings, select, open, health }) {
           {errors.length} failed or interrupted among {jobs.length} recent jobs
         </p>
         <p>Configured modes · {cfg.modes.join(", ")}</p>
+        <p>{data.index_status}</p>
+        <button onClick={checkServices} disabled={checking}>
+          {checking ? "Checking services…" : "Check service connectivity"}
+        </button>
+        {error && <p role="alert">{error}</p>}
+        {services && (
+          <div aria-live="polite">
+            <p>Checked {new Date(services.as_of * 1000).toLocaleString()}</p>
+            {Object.entries(services.services).map(([name, state]) => (
+              <p key={name}>
+                <b>{name}</b> · {state}
+              </p>
+            ))}
+          </div>
+        )}
         <h2>Knowledge synchronization</h2>
         {review?.feeds.map((f) => (
           <p key={f.source}>

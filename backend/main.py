@@ -178,6 +178,44 @@ def settings(request: Request):
     )
 
 
+@app.get(base + "/services")
+def service_status():
+    with database() as db:
+        db.execute("SELECT 1")
+    status = {"PostgreSQL" if distributed else "SQLite": "reachable"}
+    if distributed:
+        from redis import Redis
+        from .jobs import app as celery_app
+
+        try:
+            with Redis.from_url(
+                os.environ["BROKER_URL"], socket_connect_timeout=2, socket_timeout=2
+            ) as broker:
+                status["Redis"] = "reachable" if broker.ping() else "no reply"
+        except Exception:
+            status["Redis"] = "unavailable"
+        if status["Redis"] == "reachable":
+            try:
+                workers = celery_app.control.inspect(timeout=1).ping() or {}
+                status["Celery"] = f"{len(workers)} worker replies"
+            except Exception:
+                status["Celery"] = "unavailable"
+        else:
+            status["Celery"] = "broker unavailable"
+        try:
+            with indexes.client() as client:
+                client.get("/collections", timeout=3).raise_for_status()
+            status["Qdrant"] = "reachable"
+        except Exception:
+            status["Qdrant"] = "unavailable"
+        try:
+            indexes.graph(os.getpid()).verify_connectivity()
+            status["Neo4j"] = "reachable"
+        except Exception:
+            status["Neo4j"] = "unavailable"
+    return {"as_of": int(time.time()), "services": status}
+
+
 def require(request, allowed=("admin",)):
     if request.state.actor not in allowed:
         raise HTTPException(403, "Insufficient role")
@@ -287,7 +325,22 @@ route = base + "/snapshots/{sid}"
 @app.get(route)
 def detail(sid: int):
     with database() as db:
-        return dict(snapshot(db, sid), records=records(db, sid))
+        row = snapshot(db, sid)
+        state = "Local search"
+        if distributed:
+            indexed = db.execute(
+                "SELECT collection,config,navigation FROM indexed WHERE snapshot=?",
+                (sid,),
+            ).fetchone()
+            state = "No index recorded"
+            if indexed:
+                state = (
+                    "Index configuration matches"
+                    if (indexed["collection"], indexed["config"], indexed["navigation"])
+                    == (indexes.collection, indexes.config, navigation.collection)
+                    else "Index configuration changed"
+                )
+        return dict(row, records=records(db, sid), index_status=state)
 
 
 @app.get(route + "/findings/compare")
