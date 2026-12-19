@@ -5,6 +5,8 @@ from collections import defaultdict
 from urllib.parse import unquote, urlsplit
 
 from .inventory import safe, clean, digest
+from .catalog import package_key
+from .dependencies import compare
 
 REFERENCE = re.compile(
     r"(?<![\w-])(?:CVE-\d{4}-\d{4,}|GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}|CWE[-:]\d{1,6})\b",
@@ -119,8 +121,35 @@ def provenance(run, snapshot):
     )
 
 
+def canonical(value):
+    value = value.upper().replace(":", "-")
+    if value.startswith("GHSA-"):
+        return "GHSA-" + value[5:].lower()
+    if value.startswith("CWE-"):
+        return f"CWE-{int(value[4:])}"
+    return value
+
+
+def dependency_claim(claim, inventory):
+    path = relative(claim["manifest"])
+    eco, name = package_key(string(claim["ecosystem"], 64), string(claim["name"], 512))
+    version = string(claim["version"], 256)
+    if (
+        "[redacted]" in name
+        or "[redacted]" in version
+        or path.split("/")[-1] == "go.sum"
+    ):
+        raise ValueError("Missing package evidence")
+    locked = inventory[(path, eco, name, version)]
+    return dict(manifest=path, ecosystem=eco, name=name, version=version, locked=locked)
+
+
 def sarif(doc, snapshot):
     files = snapshot["inventory"]["files"]
+    packages = {
+        (path, *package_key(eco, name), version): locked
+        for path, eco, name, version, locked in snapshot["inventory"]["packages"]
+    }
     if not isinstance(doc["runs"], list) or not doc["runs"]:
         raise ValueError()
     for run in doc["runs"]:
@@ -179,7 +208,7 @@ def sarif(doc, snapshot):
                 raise ValueError()
             refs = sorted(
                 {
-                    m.upper().replace(":", "-")
+                    canonical(m)
                     for m in REFERENCE.findall(
                         " ".join([rule, text, *[str(tag)[:256] for tag in tags[:100]]])
                     )
@@ -187,7 +216,14 @@ def sarif(doc, snapshot):
             )
             if len(refs) > 32:
                 raise ValueError()
+            properties = result.get("properties", {})
+            extra = {}
+            if "vulngraphDependency" in properties:
+                extra["dependency"] = dependency_claim(
+                    properties["vulngraphDependency"], packages
+                )
             yield dict(
+                **extra,
                 kind="finding",
                 source=tool,
                 version=clean(
@@ -216,9 +252,13 @@ def annotate(db, items):
     for f in items:
         if f["kind"] != "finding":
             continue
-        refs.update(f.get("identifiers", []))
+        f["identifiers"] = sorted(
+            {canonical(code) for code in f.get("identifiers", [])}
+        )
+        refs.update(f["identifiers"])
         groups[(f["source"], f["title"], f["path"])].append(f)
     evidence = defaultdict(list)
+    package_refs = defaultdict(list)
     keys = sorted(refs)
     for n in range(0, len(keys), 200):
         batch = keys[n : n + 200]
@@ -228,6 +268,12 @@ def annotate(db, items):
             tuple(batch),
         ):
             item = json.loads(row["body"])
+            if not item["withdrawn"] and row["source"] in ("github", "osv"):
+                for affected in item["affected"]:
+                    eco, name = package_key(affected["ecosystem"], affected["name"])
+                    package_refs[(row["identifier"], eco, name)].append(
+                        (row["source"], affected)
+                    )
             evidence[row["identifier"]].append(
                 dict(
                     source=row["source"],
@@ -251,6 +297,20 @@ def annotate(db, items):
                 cluster[0].setdefault("overlaps", f["key"])
             cluster.append(f)
             f["catalog"] = {i: evidence[i] for i in f.get("identifiers", [])}
+            f["patch_references"] = []
+            dep = f.get("dependency")
+            if dep and dep["locked"]:
+                for code in f["catalog"]:
+                    for source, affected in package_refs.get(
+                        (code, dep["ecosystem"], dep["name"]), []
+                    ):
+                        status, fixes = compare(
+                            dep["ecosystem"], dep["version"], True, affected
+                        )
+                        if status == "Locked version match" and fixes:
+                            f["patch_references"].append(
+                                dict(source=source, identifier=code, versions=fixes)
+                            )
             f["unconfirmed"] = [
                 i
                 for i, rows in f["catalog"].items()
@@ -259,7 +319,8 @@ def annotate(db, items):
             f["location_checked"] = bool(f.get("locations"))
             f["fingerprint"] = digest(
                 json.dumps(
-                    [*key, f["line"], f.get("end_line", f["line"]), f["text"]]
+                    [*key, f["line"], f.get("end_line", f["line"]), f["text"], dep],
+                    sort_keys=True,
                 ).encode()
             )
 

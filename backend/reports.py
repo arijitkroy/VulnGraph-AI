@@ -35,6 +35,16 @@ def export(row, fmt):
                 "Missing context: " + (", ".join(f["risk"]["unknown"]) or "none"),
                 f["text"],
                 "Guidance: " + f["fix"],
+                *(
+                    ["Package claim: " + json.dumps(f["dependency"])]
+                    if f.get("dependency")
+                    else []
+                ),
+                *[
+                    f"Published fix metadata: {r['source']} {r['identifier']} / "
+                    + ", ".join(r["versions"])
+                    for r in f["patch_references"]
+                ],
                 f["remediation"]["next_step"],
                 *["Unconfirmed identifier: " + code for code in f["unconfirmed"]],
                 *[

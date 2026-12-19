@@ -244,6 +244,18 @@ function Record({ f, data, api, path, submit, busy, save, canReview }) {
         </p>
       </details>
       <h3>Remediation · unverified</h3>
+      {f.dependency && (
+        <p>
+          {f.dependency.manifest} · {f.dependency.name} {f.dependency.version} ·{" "}
+          {f.dependency.locked ? "Locked" : "Declared"}
+        </p>
+      )}
+      {f.patch_references.map((r, i) => (
+        <p key={i}>
+          {r.source} · {r.identifier} · Published fixes {r.versions.join(", ")}.
+          Check the release line and compatibility before selecting an upgrade.
+        </p>
+      ))}
       <p>{f.remediation.next_step}</p>
       <p>{f.fix}</p>
       {f.remediation.guides.map((g) => (

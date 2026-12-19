@@ -448,7 +448,7 @@ def add(sid: int, doc: dict, request: Request):
         ):
             raise HTTPException(
                 422,
-                "Invalid document. Check SARIF repository, revision, artifact hashes, rule indices and location ranges.",
+                "Invalid document. Check SARIF repository, revision, artifact hashes, package claims, rule indices and location ranges.",
             )
 
 

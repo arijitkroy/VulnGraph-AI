@@ -114,7 +114,8 @@ export async function scannerSuggestion(input, finding, file) {
           (last === file.start && r.endColumn < r.startColumn)
         )
           continue;
-        const insert = edit.insertedContent?.text ?? "";
+        const insert =
+          "insertedContent" in edit ? edit.insertedContent?.text : "";
         if (
           typeof insert !== "string" ||
           insert.length > 32000 ||
