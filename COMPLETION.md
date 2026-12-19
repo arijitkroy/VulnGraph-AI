@@ -11,7 +11,7 @@
 | Structure | Tree-sitter 0.25.2 with ten pinned language grammars, declaration groups, content hashes, nested spans, metadata search and incremental file reuse | Partial grammar coverage, no retained source bodies, resolved call graph or code-content embeddings |
 | Navigation | Snapshot change summaries and a separate Qdrant symbol index with baseline vector reuse | Dense labels opt in. Search is restricted to structural metadata |
 | Inventory | Partial npm, Yarn, pnpm, Python, Cargo, Composer, Go, Maven, Gradle and NuGet support, normalized dependency chunks and CycloneDX export | No complete transitive resolution or universal range support |
-| Evidence | Imported SARIF subset, location checks, deduplication, internal priority, recorded rule guidance and reviews | No automated vulnerability discovery, attack-path analysis, credential detection, exploit verification, CVSS assignment or generated patches |
+| Evidence | [SARIF provenance, package and span checks, overlap links, scoring, review history, conditional guidance, local diff export and snapshot comparison](FINDINGS.md) | No automated discovery, exploit verification, CVSS assignment, automatic patch application or proof of remediation |
 | Knowledge | Operator-supplied reference documents, Qdrant 1.15.4 sparse and optional dense vectors, Neo4j 5.26 literal file and reference relationships | No source-level impact analysis |
 | Advisory catalog | Scheduled GitHub, NVD, KEV, OSV watchlist, CWE directory and ASVS 5.0.0 updates. Search, offline import, source metadata, history and snapshot copies | Opt-in, bounded modification windows. CWE links only. No full OSV mirror, live OWASP Top 10, CERT or framework-specific connectors |
 | Dependency review | Local lock and declaration matching, selected npm, Python and OSV comparisons, patch references, KEV links, npm relationship metadata, export | Published associations only, limited ecosystem semantics and no installation or exploitability verification |
@@ -32,6 +32,10 @@ No tests, benchmarks, target scans, live database migrations, application startu
 ### Advisory update
 
 See [advisory operations](ADVISORIES.md). Added packaging 26.3 and semantic-version 2.10.0. Checked clean pip resolution, Python compilation and formatting, the Next.js production build and parsing of the three Compose profiles. Feed adapters, database migrations, Celery execution, comparison logic, browser behavior, exports and live interoperability remain untested. No project feeds were activated and no user repository was analyzed.
+
+## Finding review milestone
+
+The Next.js production build, standalone JavaScript syntax check, Python compilation, Black check and base, BGE and GPU Compose configuration checks completed. The SQLite 005 and PostgreSQL 006 migrations, live review workflow, advisory matching and patch behavior remain unverified. No tests or benchmarks were run.
 
 ## Independent evaluation guide
 

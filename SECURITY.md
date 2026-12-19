@@ -15,3 +15,7 @@ Storage is unencrypted at application level. Admin deletion cascades to records,
 Use a read-only token limited to the configured GitHub repository. Keep it out of request bodies, repository URLs and commits. Server-side ignore rules do not prevent transmission of files from the local folder picker. Review the selection before upload. Paths and symbol names may be sensitive. Set EMBED_SYMBOLS only when the local encoder is authorized to process them.
 
 Advisory feeds are opt-in. Public providers receive standard network request metadata and configured watchlist identifiers. Keep watchlists public and non-sensitive. Package comparisons use local data. All workspace accounts can see catalog content. Offline imports and external links are untrusted. Never import private credentials or confidential material as public references. Catalog records survive snapshot deletion. Snapshot excerpts can outlive changes to their upstream record.
+
+## Imported findings and local proposals
+
+Treat scanner messages, rule guidance and suggested edits as untrusted. A digest match establishes consistency with indexed bytes. Anyone with access to that digest can repeat it. Independently review the revision and evidence before recording a decision. Keep secrets out of rationale fields and inspect downloaded patches for sensitive source and surrounding context before sharing. No patch is automatically applied or verified.

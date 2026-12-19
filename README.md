@@ -27,9 +27,9 @@ Open **Advisories** in the Next.js dashboard to configure public feeds or import
 
 1. Open Repositories and [choose a GitHub ref, local folder or ZIP/TAR archive](INGESTION.md). Local revision labels are operator assertions. The server records a SHA-256 archive digest. The Next.js build includes the folder picker and GitHub synchronization controls.
 2. Review snapshot changes and parser warnings in Overview. Inspect symbols, imports, structural chunks and manifest entries in Explorer. See [coverage and limits](INGESTION.md#structural-coverage) before interpreting results.
-3. Under Findings import sanitized SARIF 2.1.0. Each result needs ruleId, message.text and a first physical location with relative artifactLocation.uri and region.startLine. Unmatched paths or invalid lines reject the batch. Confirm the revision independently. Rule help supplies guidance. Error, warning, note and none map to High, Medium, Low and Informational. No CVSS is assigned.
+3. Under Findings import sanitized SARIF 2.1.0. Check the revision independently. All reported physical locations must match indexed paths and line ranges. See the [finding guide](FINDINGS.md) for optional provenance, package claims and internal scoring.
 4. Under Knowledge upload JSON with a documents array. Each object requires nonempty string fields id, source and text. An optional remediation string carries guidance. Use licensed, attributed, reviewed material. Imports are snapshot-specific and deduplicated by normalized content. Maximum 3,000 records per request.
-5. Use a finding's review form to append a status and rationale. Use Reports to export the current state. PDF uses standard fonts with limited Unicode coverage. JSON preserves the most detail. CycloneDX 1.5 output covers only parsed locked components. SARIF export is lossy.
+5. Review evidence and score factors, then append a decision and rationale. The Next.js console supports snapshot comparison and local patch previews. Use Reports to export the current state. PDF uses standard fonts with limited Unicode coverage. JSON preserves the most detail. CycloneDX 1.5 output covers only parsed locked components. SARIF export is lossy.
 6. Search imported evidence under Assistant. For the distributed profile see [retrieval protocol](STACK.md#retrieval-protocol). In standalone mode, sparse search counts overlapping terms. Dense search uses dot products of Ollama embeddings. Hybrid adds reciprocal ranks with constant 60 over each top 30. Graph mode boosts records sharing files with the top three hits by 0.004. Five records of up to 2,400 characters each form the context. History exposes the latest 50 traces per role and snapshot.
 
 ### Standalone model configuration
@@ -50,7 +50,9 @@ All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. P
 | /snapshots/{id} | GET completed inventory and records or DELETE snapshot |
 | /snapshots/{id}/cancel | POST cancellation |
 | /snapshots/{id}/records | POST SARIF or knowledge JSON |
-| /snapshots/{id}/review/{key} | POST status and note |
+| /snapshots/{id}/findings | GET filtered findings and evidence |
+| /snapshots/{id}/findings/compare | GET comparison with baseline snapshot ID |
+| /snapshots/{id}/review/{key} | POST status, note and optional context and previous_id |
 | /snapshots/{id}/search | POST query and mode |
 | /snapshots/{id}/history | GET recent traces |
 | /snapshots/{id}/report/{fmt} | GET json, html, md, pdf, sarif or cdx |
