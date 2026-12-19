@@ -8,6 +8,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 def export(row, fmt):
     findings = [i for i in row["records"] if i["kind"] == "finding"]
+    findings.sort(key=lambda f: (-f["risk"]["points"], f["path"], f["line"]))
     inv = row["inventory"]
     now = datetime.now(timezone.utc).isoformat()
     counts = dict(Counter(i["priority"] for i in findings))
@@ -18,6 +19,8 @@ def export(row, fmt):
         now,
         "Archive SHA-256 " + row["digest"],
         limit,
+        "Selection " + json.dumps(row["selection"]),
+        "Internal scores prioritize review. Advisory CVSS values describe published records only.",
         f"{len(inv['files'])} files | {len(inv['packages'])} package entries | {len(inv['warnings'])} warnings",
         f"{len(findings)} findings | Internal priority {counts}",
         "",
@@ -25,10 +28,36 @@ def export(row, fmt):
     for f in findings:
         lines.extend(
             [
-                f"{f['priority']} | {f['status']} | {f['title']}",
+                f"{f['priority']} {f['risk']['points']}/100 | {f['status']} | {f['title']}",
                 f"{f['source']} {f['version']} / {f['path']}:{f['line']}",
+                "Validation: " + f["risk"]["evidence"],
+                "Score components: " + json.dumps(f["risk"]["factors"]),
+                "Missing context: " + (", ".join(f["risk"]["unknown"]) or "none"),
                 f["text"],
                 "Guidance: " + f["fix"],
+                f["remediation"]["next_step"],
+                *["Unconfirmed identifier: " + code for code in f["unconfirmed"]],
+                *[
+                    f"{code} / {record['source']} / {record['modified']} / CVSS {record['cvss'] if record['cvss'] is not None else 'unavailable'} / {'withdrawn' if record['withdrawn'] else 'catalog entry'}"
+                    for code, entries in f["catalog"].items()
+                    for record in entries
+                ],
+                *[
+                    field
+                    for guide in f["remediation"]["guides"]
+                    for field in (
+                        "If confirmed: "
+                        + guide["classification"]
+                        + " / "
+                        + guide["topic"],
+                        guide["cause"],
+                        guide["impact"],
+                        guide["change"],
+                        guide["compatibility"],
+                        guide["verify"],
+                        guide["reference"],
+                    )
+                ],
                 *[
                     r["created"]
                     + " "
@@ -94,7 +123,15 @@ def export(row, fmt):
             version="2.1.0",
             runs=[
                 dict(
-                    tool=dict(driver=dict(name=f["source"])),
+                    tool=dict(driver=dict(name=f["source"], version=f["version"])),
+                    properties=dict(
+                        reviewSnapshot=dict(
+                            repository=row["name"],
+                            revision=row["revision"],
+                            archiveSha256=row["digest"],
+                        ),
+                        scannerClaims=f.get("validation", {}),
+                    ),
                     results=[
                         dict(
                             ruleId=f["title"],
@@ -103,12 +140,22 @@ def export(row, fmt):
                             locations=[
                                 dict(
                                     physicalLocation=dict(
-                                        artifactLocation=dict(uri=quote(f["path"])),
-                                        region=dict(startLine=f["line"]),
+                                        artifactLocation=dict(uri=quote(loc["path"])),
+                                        region=dict(
+                                            startLine=loc["line"],
+                                            endLine=loc.get("end_line", loc["line"]),
+                                        ),
                                     )
                                 )
+                                for loc in f.get("locations", [f])
                             ],
-                            properties=dict(review=f["status"]),
+                            properties=dict(
+                                review=f["status"],
+                                internalPriority=f["risk"],
+                                fingerprint=f["fingerprint"],
+                                identifiers=f.get("identifiers", []),
+                                remediation=f["remediation"],
+                            ),
                         )
                     ],
                 )

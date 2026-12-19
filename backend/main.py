@@ -698,8 +698,29 @@ def pin_advisory(sid: int, source: str, identifier: str, request: Request):
 
 
 @app.get(route + "/report/{fmt}")
-def report(sid: int, fmt: Literal["json", "html", "md", "pdf", "sarif", "cdx"]):
+def report(
+    sid: int,
+    fmt: Literal["json", "html", "md", "pdf", "sarif", "cdx"],
+    scope: Literal["all", "active", "supported"] = "all",
+    priority: Literal[
+        "Critical", "High", "Medium", "Low", "Informational", "all"
+    ] = "all",
+):
     row = detail(sid)
+    row["selection"] = {"scope": scope, "priority": priority}
+    row["records"] = [
+        item
+        for item in row["records"]
+        if item["kind"] != "finding"
+        or (priority == "all" or item["priority"] == priority)
+        and (
+            scope == "all"
+            or scope == "active"
+            and item["active"]
+            or scope == "supported"
+            and item["status"] == "Evidence-supported"
+        )
+    ]
     if fmt not in ("cdx", "sarif"):
         with database() as db:
             row["dependency_review"] = package_review(db, row["inventory"])

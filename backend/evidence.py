@@ -2,6 +2,7 @@ import json, re, os, time, uuid
 from collections import Counter
 from .findings import sarif, annotate
 from .risk import Context, score
+from .remediation import plan
 import httpx
 from pydantic import BaseModel, Field
 from .inventory import clean, digest
@@ -67,6 +68,7 @@ def records(db, sid):
         )
         item["scanner_priority"] = item["priority"]
         item["priority"] = item["risk"]["band"]
+        item["remediation"] = plan(item)
         item["active"] = item["status"] not in (
             "Dismissed",
             "Resolved",
