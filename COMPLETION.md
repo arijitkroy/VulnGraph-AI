@@ -7,7 +7,7 @@
 | Dashboard | Next.js static export, Recharts drill-downs, repository switching, synchronization status, job activity and on-demand service connectivity | No Monaco or light theme |
 | Graph | Cytoscape search, relationship filters, text connections, bounded neighborhood traversal, inventory, syntactic calls, findings and advisory links | Browser projection, no runtime resolution or impact inference |
 | Metadata | PostgreSQL 17, Psycopg 3.2.9 connection pools, ordered SQL migrations, SQLite fallback | No automatic data transfer, SQLAlchemy or Alembic |
-| Jobs | Celery 5.7.0, Redis 7.4 broker, PostgreSQL job generations, cancellation, limited retry, scheduler, SSE, counters and request timing | Latest job per snapshot, no full job archive, reports and queries synchronous |
+| Jobs | Celery 5.7.0, Redis 7.4 broker, PostgreSQL job generations, cancellation, limited retry, scheduler, SSE, counters and request timing | PostgreSQL transition history and queued reports, synchronous queries and initial evidence import |
 | Ingestion | GitHub API commit pinning and sync, optional repository-specific token, browser folder picker, ZIP, TAR and gzip TAR | No general Git transports, submodules or scheduled synchronization |
 | Structure | Tree-sitter 0.25.2 with ten pinned language grammars, declaration groups, content hashes, nested spans, metadata search and incremental file reuse | Partial grammar coverage, no retained source bodies, resolved call graph or code-content embeddings |
 | Navigation | Snapshot change summaries and a separate Qdrant symbol index with baseline vector reuse | Dense labels opt in. Search is restricted to structural metadata |
@@ -20,7 +20,7 @@
 | [Assistant](ASSISTANT.md) | Streaming evidence and cited statements, account history, finding threads, prior questions, local source previews, graph links and context inspection | Statement-level streaming, bounded history, no arbitrary provider endpoints or full repository reasoning |
 | Settings | Versioned deployment policy, local model defaults, retrieval controls, session revocation, import and context limits | Single API process, provider infrastructure and credentials remain deployment-managed |
 | Access | [Named accounts, workspace and repository grants, Argon2id, revocable sessions, rate limits and security events](ACCESS.md) | Shared infrastructure and public catalog, one API process |
-| Reporting | Filtered assessment preview, executive summaries, evidence locations, JSON, Markdown, HTML, PDF, SARIF and CycloneDX, retained report history | Synchronous generation, no schema certification or source excerpts |
+| Reporting | Filtered assessment preview, executive summaries, evidence locations, JSON, Markdown, HTML, PDF, SARIF and CycloneDX, retained report history | Distributed save queue, synchronous previews and SQLite saves, no schema certification or source excerpts |
 
 See [stack details](STACK.md) for service boundaries, optional CPU and GPU configuration, retention and recovery. The base profile avoids a model requirement. Each application service is capped at 1536 MiB. Optional model containers have separate limits. The original SQLite mode remains available for smaller deployments.
 
@@ -74,3 +74,7 @@ Dependency dry run, Python compilation, Black checks, standalone JavaScript synt
 5. Measure latency and memory separately for cold and warm runs. Do not attribute upstream scanner accuracy to the console. No evaluation results are included.
 
 6. Validate the PostgreSQL initialization and restart path on disposable volumes. Check worker interruption, repeated imports, model revision changes and eventual graph and vector deletion. Confirm that snapshot filters hold across overlapping record keys and review traces.
+
+## Background processing and monitoring
+
+[Operations](OPERATIONS.md) covers job history, cancellation, report queues, resource profiles, bounded caches and operator exports. Python compilation, Black, JavaScript syntax, Next.js production build and Compose configuration checks completed. Migrations, runtime integration, failure recovery and performance remain unverified under the testing exclusion.

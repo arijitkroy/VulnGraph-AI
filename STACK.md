@@ -66,7 +66,7 @@ sequenceDiagram
  API-->>UI: Ranked context and optional summary
 ```
 
-Redis carries workspace identifiers, job identifiers and generation numbers. PostgreSQL retains one latest job per snapshot. The five-second scheduler redispatches stale deliveries after two minutes and stale running jobs after sixteen minutes. The Celery hard limit is fifteen minutes. Failed operations have up to three claims, except invalid archives which need a fresh upload. A newer generation supersedes older work. A separate transaction serializes mutations by snapshot. Cancellation prevents publishing an in-flight parse. Snapshot deletion removes authoritative records and queues asynchronous cleanup. Check Recent jobs for failures and retry failed index or purge work. Do not assume deletion is complete while purge is pending.
+Redis carries workspace identifiers, job identifiers and generation numbers. PostgreSQL retains one current analysis job per snapshot, transition history and independent [report jobs](OPERATIONS.md). The five-second scheduler redispatches stale deliveries after two minutes and stale running jobs after JOB_TIMEOUT plus one minute. The default Celery hard limit is fifteen minutes. Failed operations have up to three claims, except invalid archives which need a fresh upload. A newer generation supersedes older work. A separate transaction serializes mutations by snapshot. Cancellation prevents publishing an in-flight parse. Snapshot deletion removes authoritative records and queues asynchronous cleanup. Check Recent jobs for failures and retry failed index or purge work. Do not assume deletion is complete while purge is pending.
 
 ## Retrieval protocol
 
