@@ -34,6 +34,7 @@ function Citation({ url }) {
 export function Catalog({
   api,
   admin,
+  operator,
   busy,
   run,
   submit,
@@ -114,7 +115,7 @@ export function Catalog({
                     ? "Next eligible · " + when(f.next_run)
                     : "Manual refresh"}
                 </p>
-                {admin && (
+                {operator && (
                   <div className="row">
                     <button
                       disabled={
@@ -197,7 +198,7 @@ export function Catalog({
               </tbody>
             </table>
           </details>
-          {admin && (
+          {operator && (
             <details>
               <summary>Import offline advisory JSON</summary>
               <p>

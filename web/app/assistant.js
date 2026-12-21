@@ -297,9 +297,9 @@ export default function Assistant({
       <section>
         <h2>Snapshot conversations</h2>
         <p>
-          History is shared by the {cfg.role} role. Model statements are
-          unverified. Check the cited records. Local file previews stay in this
-          browser.
+          History belongs to {cfg.username} in {cfg.workspace}. Model statements
+          are unverified. Check the cited records. Local file previews stay in
+          this browser.
         </p>
         <fieldset className="row" disabled={pending || busy}>
           <select
@@ -366,7 +366,7 @@ export default function Assistant({
                 onClick={() => {
                   if (
                     confirm(
-                      "Delete this role’s conversation and all its turns permanently?",
+                      "Delete this conversation and all its turns permanently?",
                     )
                   )
                     perform(async () => {

@@ -40,8 +40,8 @@ export default function Settings({ cfg, admin, api, run, busy, message }) {
     <>
       <p>
         {admin
-          ? "Changes apply to the shared local workspace."
-          : "Only administrators can change workspace settings."}{" "}
+          ? "Deployment policy applies to every workspace."
+          : "Only the deployment operator can change this policy."}{" "}
         · Version {cfg.version}
       </p>
       <form
@@ -59,7 +59,7 @@ export default function Settings({ cfg, admin, api, run, busy, message }) {
             <h2>Workspace and imports</h2>
             <div className="row">
               <label>
-                Workspace name
+                Deployment label
                 <input
                   required
                   maxLength={70}
@@ -166,9 +166,8 @@ export default function Settings({ cfg, admin, api, run, busy, message }) {
               {numeric("session_minutes", "Session duration in minutes", 5, 60)}
             </div>
             <p>
-              Each role requires a deployment password hash. Disabling a role
-              revokes its sessions. Shorter durations also cap existing
-              sessions. Admin access remains enabled.
+              Disabling a role revokes its sessions. Shorter durations also cap
+              existing sessions. Admin access remains enabled.
             </p>
           </section>
           {admin && (

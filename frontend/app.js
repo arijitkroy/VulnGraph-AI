@@ -74,9 +74,7 @@ function login() {
   $("nav").innerHTML = scope.innerHTML = "";
   scope.hidden = $("#exit").hidden = true;
   view.innerHTML =
-    '<section class="login"><small>LOCAL ACCESS</small><h1>Review console</h1><form><label>Account</label><select name="role">' +
-    options(["admin", "reviewer", "viewer"]) +
-    '</select><label>Password</label><input type="password" name="password" required autocomplete="current-password"><button class="primary">Sign in</button></form></section>';
+    '<section class="login"><small>WORKSPACE ACCESS</small><h1>Review console</h1><form><label>Workspace ID</label><input name="workspace" required value="local" maxlength="48"><label>Username</label><input name="username" required maxlength="48" autocomplete="username"><label>Password</label><input type="password" name="password" required autocomplete="current-password"><button class="primary">Sign in</button></form></section>';
   $("form").onsubmit = async (e) => {
     e.preventDefault();
     token = (await api("/login", Object.fromEntries(new FormData(e.target))))

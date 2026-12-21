@@ -1,6 +1,7 @@
 "use client";
 import Assistant from "./assistant";
 import Settings from "./settings";
+import Access from "./access";
 import Reports from "./reports";
 import Findings from "./findings";
 import dynamic from "next/dynamic";
@@ -282,19 +283,30 @@ export default function Console() {
       <main className="gate">
         <section className="login">
           <strong>◇ VulnGraph AI</strong>
-          <small>LOCAL WORKSPACE</small>
+          <small>WORKSPACE ACCESS</small>
           <h1>Evidence review</h1>
           <form
             onSubmit={submit(async (f) =>
               authorize((await api("/login", f)).token),
             )}
           >
-            <label htmlFor="role">Account</label>
-            <select id="role" name="role">
-              <option>admin</option>
-              <option>reviewer</option>
-              <option>viewer</option>
-            </select>
+            <label htmlFor="workspace">Workspace ID</label>
+            <input
+              id="workspace"
+              name="workspace"
+              required
+              defaultValue="local"
+              maxLength={48}
+            />
+            <label htmlFor="username">Username</label>
+            <input
+              id="username"
+              name="username"
+              autoComplete="username"
+              required
+              maxLength={48}
+              placeholder="admin"
+            />
             <label htmlFor="password">Password</label>
             <input
               id="password"
@@ -419,7 +431,8 @@ export default function Console() {
       <main>
         <header>
           <span id="crumb">
-            {cfg?.workspace} / {cfg?.role} / {cfg?.stack}
+            {cfg?.policy.label} / {cfg?.workspace} / {cfg?.username} ·{" "}
+            {cfg?.role}
           </span>
           {data && (
             <select
@@ -460,13 +473,18 @@ export default function Console() {
           ) : page === "Advisories" ? (
             <Catalog
               {...{ api, admin, busy, run, submit, message, version }}
+              operator={cfg.operator}
               path={data ? path : null}
             />
           ) : page === "Settings" ? (
-            <Settings
-              key={cfg.version}
-              {...{ cfg, admin, api, run, busy, message }}
-            />
+            <>
+              <Access {...{ cfg, api, busy, run, message, list }} />
+              <Settings
+                key={cfg.version}
+                {...{ cfg, api, run, busy, message }}
+                admin={cfg.operator}
+              />
+            </>
           ) : page === "Repositories" || (!data && page === "Overview") ? (
             <>
               {admin && (
