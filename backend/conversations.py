@@ -39,6 +39,8 @@ class Turn(BaseModel):
     version: int = Field(ge=0)
     mode: str
     model: str = ""
+    experiment_id: research.ResearchID | None = None
+    case_id: research.ResearchID | None = None
     disabled: set[research.Stage] = Field(default_factory=set)
     kind: Literal["all", "finding", "knowledge"] = "all"
     topic: Literal["search", "priority", "dependencies", "changes"] = "search"
@@ -316,6 +318,7 @@ def generate(sid, actor, cid, data, row, items, thread, previous, valid, encoder
                 "Incomplete or unsupported model response. Consult the evidence."
             )
         trace["inference_ms"] = round(1000 * (time.monotonic() - inference_started))
+    trace.update(experiment_id=data.experiment_id, case_id=data.case_id)
     telemetry.observe(trace)
     trace["ms"] = round(1000 * (time.monotonic() - started))
     if not valid():

@@ -1,6 +1,7 @@
 import json, os, secrets, time, sqlite3, threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
+from fastapi import Query as QueryParam
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
@@ -38,7 +39,7 @@ from .dependencies import review as package_review
 from .risk import Context, score, CUTS
 from .findings import annotate, compare_findings
 from . import preferences, conversations, access, mfa
-from . import research, telemetry
+from . import research, telemetry, trace_export
 from dataclasses import replace
 from .scope import workspace, principal, Principal
 
@@ -883,6 +884,8 @@ class Query(BaseModel):
     mode: Literal[
         "sparse", "dense", "hybrid", "graph", "adaptive", "corrective", "reranked"
     ]
+    experiment_id: research.ResearchID | None = None
+    case_id: research.ResearchID | None = None
     disabled: set[research.Stage] = Field(default_factory=set)
     kind: Literal["finding", "knowledge", "all"] = "all"
 
@@ -941,6 +944,7 @@ def ask(sid: int, data: Query, request: Request):
                 "Check indexes, model availability, context size and response schema",
             )
         research.record(trace, row, items, current.context_chars, data.kind)
+        trace.update(experiment_id=data.experiment_id, case_id=data.case_id)
         telemetry.observe(trace)
         with database() as db:
             db.execute(
@@ -952,9 +956,23 @@ def ask(sid: int, data: Query, request: Request):
         inference.release()
 
 
+@app.get(route + "/history/export")
+def export_traces(
+    sid: int,
+    request: Request,
+    fmt: Literal["json", "csv"] = "json",
+    before: int = QueryParam(2**63 - 1, ge=1, le=2**63 - 1),
+    limit: int = QueryParam(50, ge=1, le=100),
+):
+    with database() as db:
+        snapshot(db, sid)
+        return trace_export.page(db, sid, request.state.username, before, limit, fmt)
+
+
 @app.get(route + "/history")
 def history(sid: int, request: Request):
     with database() as db:
+        snapshot(db, sid)
         return [
             json.loads(r["body"])
             for r in db.execute(

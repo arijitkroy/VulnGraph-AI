@@ -2,11 +2,13 @@
 
 import hashlib
 import os
-from typing import Literal
+from typing import Literal, Annotated
+from pydantic import Field
 from fastapi import HTTPException
 from .resources import memory_pressure
 from .store import distributed
 
+ResearchID = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}$")]
 Stage = Literal["sparse", "dense", "graph", "rerank", "decompose", "correct", "boost"]
 
 

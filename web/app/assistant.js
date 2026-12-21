@@ -206,7 +206,8 @@ export default function Assistant({
   }
   async function send(e) {
     e.preventDefault();
-    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    const form = new FormData(e.currentTarget);
+    const fields = Object.fromEntries(form);
     const q = query.trim();
     if (!q || pending) return;
     await perform(async () => {
@@ -228,6 +229,9 @@ export default function Assistant({
         topic,
         version: current.version,
         mode: fields.mode,
+        disabled: form.getAll("disabledStage"),
+        experiment_id: fields.experiment_id || null,
+        case_id: fields.case_id || null,
         kind: fields.kind || "all",
         model: fields.model,
         context_chars: Number(fields.context_chars),
@@ -454,6 +458,53 @@ export default function Assistant({
                 defaultValue={cfg.policy.context_chars}
               />
             </label>
+            {!finding && topic === "search" && (
+              <details>
+                <summary>Research controls</summary>
+                <p>
+                  Optional IDs are included in metadata exports. Use opaque
+                  labels without private information.
+                </p>
+                <label>
+                  Experiment ID
+                  <input
+                    name="experiment_id"
+                    maxLength={48}
+                    pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,47}"
+                  />
+                </label>
+                <label>
+                  Case ID
+                  <input
+                    name="case_id"
+                    maxLength={48}
+                    pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,47}"
+                  />
+                </label>
+                <p>
+                  Skip selected stages for this search. Keep at least one search
+                  channel enabled. Choose Evidence only to skip generation.
+                </p>
+                {Object.entries({
+                  sparse: "Sparse search",
+                  dense: "Dense search",
+                  graph: "Graph expansion",
+                  ...(cfg.stack === "postgres"
+                    ? {
+                        rerank: "Reranking",
+                        decompose: "Question splitting",
+                        correct: "Corrective lookup",
+                        boost: "Source and review weighting",
+                      }
+                    : {}),
+                }).map(([key, label]) => (
+                  <label key={key}>
+                    <input type="checkbox" name="disabledStage" value={key} />
+                    Skip {label}
+                  </label>
+                ))}
+              </details>
+            )}
             <textarea
               aria-label="Question"
               required
@@ -486,6 +537,7 @@ export default function Assistant({
       ))}
       <details>
         <summary>Snapshot retrieval history and index</summary>
+        <TraceDownloads key={path} {...{ api, path, save, perform, pending }} />
         <div className="row">
           <button
             onClick={() =>
@@ -497,7 +549,7 @@ export default function Assistant({
               )
             }
           >
-            Export latest 50 traces
+            Export latest 50 full traces (includes private text)
           </button>
           {admin && cfg.stack === "postgres" && (
             <button
@@ -518,5 +570,65 @@ export default function Assistant({
           ))}
       </details>
     </>
+  );
+}
+
+function TraceDownloads({ api, path, save, perform, pending }) {
+  const [cursor, setCursor] = useState("");
+  const [notice, setNotice] = useState("");
+  async function download(fmt) {
+    const controller = new AbortController();
+    const response = await api(
+      path + "/history/export?fmt=" + fmt + (cursor ? "&before=" + cursor : ""),
+      undefined,
+      "GET",
+      false,
+      controller.signal,
+    );
+    const next = response.headers.get("X-Next-Before");
+    const count = response.headers.get("X-Trace-Count");
+    save(
+      await response.blob(),
+      "retrieval-" + (cursor || "latest") + "." + fmt,
+    );
+    setNotice(
+      count +
+        " traces downloaded. " +
+        (next
+          ? "The next download continues with older traces."
+          : "End of history."),
+    );
+    setCursor(next);
+  }
+  return (
+    <section>
+      <h3>Research exports</h3>
+      <p>
+        Your traces for this snapshot, newest first, up to 50 per file. Excludes
+        questions, answers, source paths and evidence text. Identifiers and
+        model metadata remain sensitive.
+      </p>
+      <div className="row">
+        {["json", "csv"].map((fmt) => (
+          <button
+            key={fmt}
+            disabled={pending || cursor === null}
+            onClick={() => perform(() => download(fmt))}
+          >
+            Download {cursor ? "older" : "latest"} {fmt.toUpperCase()}
+          </button>
+        ))}
+        <button
+          disabled={pending || cursor === ""}
+          onClick={() => {
+            setCursor("");
+            setNotice("");
+          }}
+        >
+          Start over
+        </button>
+      </div>
+      <p role="status">{notice}</p>
+    </section>
   );
 }
