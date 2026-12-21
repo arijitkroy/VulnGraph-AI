@@ -236,13 +236,13 @@ def ranked(sid, query, semantic, kind, generation):
     key = (scope(sid), generation, config, semantic, kind, cache.fingerprint(query))
     cached = cache.queries.get(key)
     if cached is not None:
-        return cached
+        return cached, True
     filters = selector(sid)
     if kind != "all":
         filters["must"].append({"key": "kind", "match": {"value": kind}})
     vector = dense([query])[0] if semantic else sparse(query)
     if not vector or (not semantic and not vector["indices"]):
-        return []
+        return [], False
     with client() as c:
         result = (
             c.post(
@@ -263,4 +263,4 @@ def ranked(sid, query, semantic, kind, generation):
         )
     pairs = [(x["payload"]["key"], x["score"]) for x in result["result"]["points"]]
     cache.queries.put(key, pairs)
-    return pairs
+    return pairs, False

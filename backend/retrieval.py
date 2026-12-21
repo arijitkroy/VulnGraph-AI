@@ -118,20 +118,31 @@ def search(
     signals = []
     visited = set()
 
-    def fuse(signal, pairs, weight=1.0):
+    def fuse(signal, pairs, weight=1.0, **details):
         hits = [(k, s) for k, s in pairs if k in docs]
-        signals.append(dict(channel=signal, hits=hits))
+        signals.append(dict(channel=signal, hits=hits, **details))
         for pos, (key, _) in enumerate(hits):
             ranks[key] += weight / (61 + pos)
+
+    def channel(name, text):
+        start = time.monotonic()
+        pairs, cached = indexes.ranked(sid, text, name == "dense", kind, generation)
+        fuse(
+            name,
+            pairs,
+            cache_hit=cached,
+            lookup_ms=round((time.monotonic() - start) * 1000, 3),
+            lookup=len(visited),
+        )
 
     def retrieve(text):
         if text in visited:
             return
         visited.add(text)
         if strategy != "dense" and "sparse" not in disabled:
-            fuse("sparse", indexes.ranked(sid, text, False, kind, generation))
+            channel("sparse", text)
         if strategy != "sparse" and encoder and "dense" not in disabled:
-            fuse("dense", indexes.ranked(sid, text, True, kind, generation))
+            channel("dense", text)
 
     subqueries = list(
         dict.fromkeys(
@@ -294,6 +305,12 @@ def search(
             for k in sorted(candidates, key=scores.get, reverse=True)
         ],
         graph_seeds=seeds,
+        graph_limit=indexes.graph_limit,
+        min_cosine=(
+            float(os.getenv("MIN_COSINE", "0.25"))
+            if encoder and "dense" not in disabled and strategy != "sparse"
+            else None
+        ),
         related_keys=[k for k in neighbors if k in docs],
         context=context,
         characters=limit - remaining,

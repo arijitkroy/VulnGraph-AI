@@ -1,6 +1,7 @@
 """Per-request retrieval controls and evidence provenance."""
 
 import hashlib
+import json
 import os
 from typing import Literal, Annotated
 from pydantic import Field
@@ -25,7 +26,16 @@ def validate(mode, disabled, encoder):
 
 def record(trace, row, items, budget, kind):
     lookup = {x["key"]: x for x in items}
+    corpus = sorted(
+        (x["key"], x.get("status"), x.get("priority"), x.get("risk", {}).get("points"))
+        for x in items
+        if kind == "all" or x["kind"] == kind
+    )
     trace.update(
+        corpus_sha256=hashlib.sha256(
+            json.dumps(corpus, separators=(",", ":")).encode()
+        ).hexdigest(),
+        corpus_size=len(corpus),
         schema_version=1,
         snapshot_digest=row["digest"],
         budget=budget,

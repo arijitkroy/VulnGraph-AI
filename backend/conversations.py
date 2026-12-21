@@ -43,6 +43,7 @@ class Turn(BaseModel):
     case_id: research.ResearchID | None = None
     disabled: set[research.Stage] = Field(default_factory=set)
     kind: Literal["all", "finding", "knowledge"] = "all"
+    use_history: bool = True
     topic: Literal["search", "priority", "dependencies", "changes"] = "search"
     context_chars: int = Field(ge=512, le=24000)
 
@@ -271,6 +272,8 @@ def generate(sid, actor, cid, data, row, items, thread, previous, valid, encoder
     trace.update(
         query=query,
         prior_questions=history,
+        history_enabled=data.use_history,
+        history_characters=sum(map(len, history)),
         retrieval_query=question,
         model=data.model,
         created=now(),
@@ -442,7 +445,7 @@ def router(route, snapshot, get_policy, inference, sessions):
                 raise HTTPException(
                     409, "Index pending or outdated. Check jobs or reindex."
                 )
-            previous = turns(db, cid, policy.history_turns)
+            previous = turns(db, cid, policy.history_turns) if data.use_history else []
 
         def valid():
             return sessions.get(request.state.token, ("", 0))[1] > time.monotonic()

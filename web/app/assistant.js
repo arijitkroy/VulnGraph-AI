@@ -230,6 +230,7 @@ export default function Assistant({
         version: current.version,
         mode: fields.mode,
         disabled: form.getAll("disabledStage"),
+        use_history: !fields.skipHistory,
         experiment_id: fields.experiment_id || null,
         case_id: fields.case_id || null,
         kind: fields.kind || "all",
@@ -461,6 +462,10 @@ export default function Assistant({
             {!finding && topic === "search" && (
               <details>
                 <summary>Research controls</summary>
+                <label>
+                  <input type="checkbox" name="skipHistory" />
+                  Ignore prior questions for this turn
+                </label>
                 <p>
                   Optional IDs are included in metadata exports. Use opaque
                   labels without private information.

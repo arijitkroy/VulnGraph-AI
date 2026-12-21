@@ -8,6 +8,7 @@ from fastapi import Response
 
 FIELDS = """id experiment_id case_id schema_version snapshot_digest profile mode strategy disabled kind
 model model_revision embedding index generation reranker rerank_weight
+history_enabled history_characters corpus_sha256 corpus_size graph_limit min_cosine
 expanded graph_seeds related_keys corrections budget characters retrieval_ms
 rerank_ms inference_ms ms token_usage container_working_set_ratio""".split()
 HIT_FIELDS = """key record_kind rank score rrf rerank status priority line
