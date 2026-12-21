@@ -104,7 +104,7 @@ def words(s):
     return Counter(re.findall(r"[\w.-]+", s.lower()))
 
 
-def search(query, mode, items, *, model=chat, limit=12000):
+def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
     start = time.monotonic()
     docs = [
         " ".join(
@@ -126,10 +126,10 @@ def search(query, mode, items, *, model=chat, limit=12000):
 
     if mode != "dense":
         fuse(lex)
-    if mode in ("dense", "hybrid", "graph") and embed and docs:
+    if mode in ("dense", "hybrid", "graph") and encoder and docs:
         if len(docs) > 256:
             raise ValueError("Dense retrieval limited to 256 records")
-        vectors = ollama("embed", model=embed, input=[query, *docs])["embeddings"]
+        vectors = ollama("embed", model=encoder, input=[query, *docs])["embeddings"]
         if len(vectors) != len(docs) + 1 or not vectors[0]:
             raise ValueError("Incomplete embedding response")
         fuse(
@@ -182,7 +182,7 @@ def search(query, mode, items, *, model=chat, limit=12000):
         query=clean(query),
         mode=mode,
         model=model,
-        embedding=embed,
+        embedding=encoder,
         expanded=expanded,
         context=context,
         hits=[dict(key=items[i]["key"], score=s) for i, s in top],

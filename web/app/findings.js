@@ -490,7 +490,14 @@ export default function Findings({ findings, Filter, ...props }) {
                 {f.risk.points}/100 · {f.priority} · {f.title} · {f.path}:
                 {f.line} · {f.status}
               </summary>
-              {selected === f.key && <Record f={f} {...props} />}
+              {selected === f.key && (
+                <>
+                  <button onClick={() => props.discuss(f.key)}>
+                    Discuss in Assistant
+                  </button>
+                  <Record f={f} {...props} />
+                </>
+              )}
             </details>
           ))
         }

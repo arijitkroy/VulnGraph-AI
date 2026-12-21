@@ -34,6 +34,17 @@ class Policy(BaseModel):
     allow_reviewer: bool = True
     allow_viewer: bool = True
     allow_sarif: bool = True
+    query_embeddings: bool = True
+
+    def available_modes(self):
+        return [
+            mode
+            for mode in modes
+            if self.query_embeddings or mode not in ("dense", "hybrid")
+        ]
+
+    def encoder(self):
+        return embed if self.query_embeddings else None
 
 
 class Update(Policy):
@@ -48,7 +59,7 @@ def load():
     policy = Policy.model_validate_json(row["body"])
     if policy.model not in models:
         policy.model = ""
-    if policy.mode not in modes:
+    if policy.mode not in policy.available_modes():
         policy.mode = "sparse"
     policy.context_chars = min(policy.context_chars, ceiling)
     return policy, row["version"]

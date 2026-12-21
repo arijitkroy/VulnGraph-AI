@@ -190,7 +190,8 @@ def settings(request: Request):
         risk_thresholds=CUTS,
         stack="postgres" if distributed else "sqlite",
         symbol_embeddings=navigation.semantic if distributed else False,
-        modes=preferences.modes,
+        modes=policy.available_modes(),
+        deployed_modes=preferences.modes,
         max_upload=policy.upload_bytes,
     )
 
@@ -200,7 +201,7 @@ def change_settings(data: preferences.Update, request: Request):
     global policy, policy_version
     require(request)
     if (
-        data.mode not in preferences.modes
+        data.mode not in data.available_modes()
         or (data.model and data.model not in preferences.models)
         or data.context_chars > preferences.ceiling
     ):
@@ -744,8 +745,9 @@ class Query(BaseModel):
 
 @app.post(route + "/search")
 def ask(sid: int, data: Query, request: Request):
-    if data.mode in ("dense", "hybrid") and not embed:
-        raise HTTPException(409, "Configure EMBED_MODEL")
+    current = policy
+    if data.mode not in current.available_modes():
+        raise HTTPException(409, "Mode unavailable with current workspace settings")
     if not inference.acquire(False):
         raise HTTPException(429, "Search busy")
     try:
@@ -773,16 +775,18 @@ def ask(sid: int, data: Query, request: Request):
                     data.mode,
                     items,
                     data.kind,
-                    model=policy.model,
-                    limit=policy.context_chars,
+                    model=current.model,
+                    limit=current.context_chars,
+                    encoder=current.encoder(),
                 )
             else:
                 trace = search(
                     clean(data.query),
                     data.mode,
                     [x for x in items if data.kind == "all" or x["kind"] == data.kind],
-                    model=policy.model,
-                    limit=policy.context_chars,
+                    model=current.model,
+                    limit=current.context_chars,
+                    encoder=current.encoder(),
                 )
         except Exception:
             raise HTTPException(

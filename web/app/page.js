@@ -109,6 +109,7 @@ export default function Console() {
     [busy, working] = useState(false);
   const session = useRef(0);
   const [matches, setMatches] = useState(null);
+  const [target, point] = useState(null);
   const directory = useRef(null);
   async function importGit(source) {
     const result = await api("/git", source);
@@ -121,6 +122,7 @@ export default function Console() {
   function reset() {
     session.current++;
     setMatches(null);
+    point(null);
     authorize("");
     show(null);
     open(pages[0]);
@@ -404,6 +406,7 @@ export default function Console() {
               key={p}
               className={page === p ? "active" : ""}
               onClick={() => {
+                point(null);
                 open(p);
                 message("");
               }}
@@ -425,6 +428,7 @@ export default function Console() {
               disabled={busy}
               onChange={(e) => {
                 select(+e.target.value);
+                point(null);
                 show(null);
               }}
             >
@@ -727,6 +731,7 @@ export default function Console() {
               )}
               {page === "Graph" && (
                 <Graph
+                  initial={target?.path === path ? target.graph : null}
                   {...{ files, packages, findings }}
                   review={model.review}
                 />
@@ -757,6 +762,10 @@ export default function Console() {
                   )}
                   {page === "Findings" ? (
                     <Findings
+                      discuss={(key) => {
+                        point({ path, finding: key });
+                        open("Assistant");
+                      }}
                       {...{
                         findings,
                         ready,
@@ -789,6 +798,11 @@ export default function Console() {
               )}
               {page === "Assistant" && (
                 <Assistant
+                  initial={target?.path === path ? target.finding : null}
+                  showGraph={(key) => {
+                    point({ path, graph: key });
+                    open("Graph");
+                  }}
                   {...{
                     cfg,
                     api,

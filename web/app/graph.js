@@ -125,7 +125,13 @@ function project(files, packages, findings, review) {
     for (const [a, r, b] of f.relationships || [])
       link(a === "<root>" ? owner : module(path, a), r, module(path, b));
   }
-  return { nodes, edges, relations: [...relations].sort(), limited };
+  return {
+    nodes,
+    edges,
+    relations: [...relations].sort(),
+    limited,
+    findingId: (key) => ids.get(JSON.stringify(["Finding", key])),
+  };
 }
 
 function neighborhood(graph, relation, query, type, focus, depth) {
@@ -180,12 +186,12 @@ function neighborhood(graph, relation, query, type, focus, depth) {
   };
 }
 
-export default function Graph({ files, packages, findings, review }) {
+export default function Graph({ files, packages, findings, review, initial }) {
   const graph = useMemo(
     () => project(files, packages, findings, review),
     [files, packages, findings, review],
   );
-  const [focus, select] = useState(""),
+  const [focus, select] = useState(() => graph.findingId(initial) || ""),
     [depth, expand] = useState(1),
     [query, search] = useState(""),
     [relation, filter] = useState(""),

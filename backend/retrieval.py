@@ -69,7 +69,7 @@ def reference_ids(text):
     return {m.upper() for m in identifier.findall(text)}
 
 
-def search(sid, query, mode, items, kind, *, model=chat, limit=budget):
+def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=embed):
     t = time.monotonic()
     docs = {
         x["key"]: indexes.document(x)
@@ -86,7 +86,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget):
     complex_query = len(parts) > 1 or len(words(query)) > 10 or len(ids) > 1
     adaptive = mode in ("adaptive", "corrective")
     strategy = (
-        ("graph" if complex_query else "hybrid" if embed else "sparse")
+        ("graph" if complex_query else "hybrid" if encoder else "sparse")
         if adaptive
         else mode
     )
@@ -106,7 +106,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget):
         visited.add(text)
         if strategy != "dense":
             fuse("sparse", indexes.ranked(sid, text, False, kind))
-        if strategy != "sparse" and embed:
+        if strategy != "sparse" and encoder:
             fuse("dense", indexes.ranked(sid, text, True, kind))
 
     subqueries = list(
@@ -249,7 +249,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget):
         expanded=expanded,
         answer=answer,
         inconclusive=reason,
-        embedding=embed,
+        embedding=encoder,
         model=model,
         index=indexes.config,
         reranker=("cross-encoder" if cross else "term coverage") if reranked else None,

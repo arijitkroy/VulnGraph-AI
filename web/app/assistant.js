@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { openEvidence } from "./proposal";
 
-function Citation({ hit, text, index, id }) {
+function Citation({ hit, text, index, id, showGraph }) {
   const [snippet, set] = useState(null);
   return (
     <details id={id + "-" + index}>
@@ -16,6 +16,11 @@ function Citation({ hit, text, index, id }) {
         <p>Recorded references · {hit.references.join(", ")}</p>
       )}
       <pre>{text}</pre>
+      {hit.line && hit.key && showGraph && (
+        <button onClick={() => showGraph(hit.key)}>
+          View finding in graph
+        </button>
+      )}
       {hit.line && hit.sha256 && (
         <>
           <label>
@@ -39,7 +44,7 @@ function Citation({ hit, text, index, id }) {
     </details>
   );
 }
-function Turn({ turn: t }) {
+function Turn({ turn: t, showGraph }) {
   const id = t.id || "live";
   return (
     <section className="turn">
@@ -71,7 +76,14 @@ function Turn({ turn: t }) {
       ))}
       {t.hits.length > 0 && <h3>Evidence · {t.hits.length} records</h3>}
       {t.hits.map((h, i) => (
-        <Citation key={i} hit={h} index={i + 1} text={t.context[i]} id={id} />
+        <Citation
+          key={i}
+          hit={h}
+          index={i + 1}
+          text={t.context[i]}
+          id={id}
+          showGraph={showGraph}
+        />
       ))}
       {t.id && (
         <details>
@@ -121,6 +133,8 @@ const topics = {
   changes: "Inventory changes",
 };
 export default function Assistant({
+  initial,
+  showGraph,
   cfg,
   path,
   api,
@@ -134,7 +148,7 @@ export default function Assistant({
   const root = path + "/conversations";
   const [list, setList] = useState([]),
     [thread, setThread] = useState(null),
-    [finding, pin] = useState(""),
+    [finding, pin] = useState(initial || ""),
     [topic, scope] = useState("search"),
     [query, ask] = useState(""),
     [live, preview] = useState(null),
@@ -468,7 +482,7 @@ export default function Assistant({
       </section>
       {live && <Turn turn={live} />}
       {[...(thread?.turns || [])].reverse().map((t) => (
-        <Turn key={t.id} turn={t} />
+        <Turn key={t.id} turn={t} showGraph={pending ? null : showGraph} />
       ))}
       <details>
         <summary>Snapshot retrieval history and index</summary>

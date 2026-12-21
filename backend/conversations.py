@@ -103,14 +103,21 @@ def focused(item):
     )
 
 
-def retrieve(sid, row, items, thread, data, question, limit):
+def retrieve(sid, row, items, thread, data, question, limit, encoder):
     inv = row["inventory"]
     lookup = {x["key"]: x for x in items}
     topic = "finding" if thread["finding"] else data.topic
     if topic == "search":
         if distributed:
             trace = retrieval.search(
-                sid, question, data.mode, items, data.kind, model=None, limit=limit
+                sid,
+                question,
+                data.mode,
+                items,
+                data.kind,
+                model=None,
+                limit=limit,
+                encoder=encoder,
             )
         else:
             trace = search(
@@ -118,6 +125,7 @@ def retrieve(sid, row, items, thread, data, question, limit):
                 data.mode,
                 [x for x in items if data.kind == "all" or x["kind"] == data.kind],
                 model=None,
+                encoder=encoder,
                 limit=limit,
             )
         for hit in trace["hits"]:
@@ -234,7 +242,7 @@ def event(kind, **fields):
     return json.dumps(dict(event=kind, **fields), allow_nan=False) + "\n"
 
 
-def generate(sid, actor, cid, data, row, items, thread, previous, valid):
+def generate(sid, actor, cid, data, row, items, thread, previous, valid, encoder):
     started = time.monotonic()
     yield event("status", text="Selecting snapshot evidence")
     query = clean(data.query)
@@ -249,7 +257,7 @@ def generate(sid, actor, cid, data, row, items, thread, previous, valid):
     question = query
     if history and len(query.split()) <= 8:
         question += " " + history[-1][:160]
-    trace = retrieve(sid, row, items, thread, data, question, limit)
+    trace = retrieve(sid, row, items, thread, data, question, limit, encoder)
     trace.update(
         query=query,
         prior_questions=history,
@@ -384,7 +392,7 @@ def router(route, snapshot, get_policy, inference, sessions):
         actor = request.state.actor
         policy = get_policy()
         if (
-            data.mode not in preferences.modes
+            data.mode not in policy.available_modes()
             or (data.model and data.model not in preferences.models)
             or data.context_chars > policy.context_chars
         ):
@@ -420,7 +428,16 @@ def router(route, snapshot, get_policy, inference, sessions):
                 yield event("error", text="Search busy. Try again shortly.")
                 return
             generator = generate(
-                sid, actor, cid, data, row, items, thread, previous, valid
+                sid,
+                actor,
+                cid,
+                data,
+                row,
+                items,
+                thread,
+                previous,
+                valid,
+                policy.encoder(),
             )
             try:
                 async for chunk in iterate_in_threadpool(generator):

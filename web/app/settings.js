@@ -102,9 +102,15 @@ export default function Settings({ cfg, admin, api, run, busy, message }) {
                   value={draft.mode}
                   onChange={(e) => field("mode", e.target.value)}
                 >
-                  {cfg.modes.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
+                  {cfg.deployed_modes
+                    .filter(
+                      (m) =>
+                        draft.query_embeddings ||
+                        !["dense", "hybrid"].includes(m),
+                    )
+                    .map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
                 </select>
               </label>
               {numeric(
@@ -114,6 +120,26 @@ export default function Settings({ cfg, admin, api, run, busy, message }) {
                 cfg.context_ceiling,
               )}
               {numeric("history_turns", "Prior questions", 0, 8)}
+              {cfg.embedding && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={draft.query_embeddings}
+                    onChange={(e) =>
+                      set({
+                        ...draft,
+                        query_embeddings: e.target.checked,
+                        mode:
+                          !e.target.checked &&
+                          ["dense", "hybrid"].includes(draft.mode)
+                            ? "sparse"
+                            : draft.mode,
+                      })
+                    }
+                  />{" "}
+                  Use embeddings for evidence queries
+                </label>
+              )}
             </div>
             <p>
               Embedding provider · {cfg.provider}{" "}
