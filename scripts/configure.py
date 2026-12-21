@@ -19,6 +19,8 @@ lines.append("MFA_KEY=" + Fernet.generate_key().decode("ascii"))
 for key in (
     "POSTGRES_ROOT_PASSWORD",
     "DB_PASSWORD",
+    "API_DB_PASSWORD",
+    "WORKER_DB_PASSWORD",
     "REDIS_PASSWORD",
     "GRAPH_PASSWORD",
     "VECTOR_KEY",

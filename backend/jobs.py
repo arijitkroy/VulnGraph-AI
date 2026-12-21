@@ -54,6 +54,18 @@ def enqueue(db, sid, action, payload=None):
 @app.task
 def dispatch():
     with database() as db:
+        owners = db.execute("SELECT slug FROM workspaces ORDER BY slug").fetchall()
+    for row in owners:
+        owner = row["slug"]
+        token = workspace.set(owner)
+        try:
+            dispatch_workspace(owner)
+        finally:
+            workspace.reset(token)
+
+
+def dispatch_workspace(owner):
+    with database() as db:
         rows = db.execute(
             """UPDATE jobs SET state='SENT',updated=now() WHERE snapshot IN
   (SELECT snapshot FROM jobs WHERE state='QUEUED' OR (state='SENT' AND updated<now()-interval '2 minutes')
@@ -61,11 +73,22 @@ def dispatch():
    ORDER BY updated LIMIT 12 FOR UPDATE SKIP LOCKED) RETURNING snapshot,generation"""
         ).fetchall()
     for row in rows:
-        process.delay(row["snapshot"], row["generation"])
+        process.delay(row["snapshot"], row["generation"], owner)
 
 
 @app.task
-def process(sid, gen):
+def process(sid, gen, owner=None):
+    # Older deliveries are reclaimed by dispatch after the sent lease expires.
+    if not owner:
+        return
+    token = workspace.set(owner)
+    try:
+        claim(sid, gen)
+    finally:
+        workspace.reset(token)
+
+
+def claim(sid, gen):
     # The separate transaction serializes index writes and deletion across generations.
     with database() as lock:
         lock.execute("SELECT pg_advisory_xact_lock(?)", (sid,))
@@ -92,11 +115,9 @@ def process(sid, gen):
                     "UPDATE snapshots SET state='QUEUED' WHERE id=? AND state='PARSING'",
                     (sid,),
                 )
-        token = workspace.set(job["workspace"])
-        try:
-            execute_job(sid, gen, job)
-        finally:
-            workspace.reset(token)
+        if job["workspace"] != workspace.get():
+            raise ValueError("Delivery workspace mismatch")
+        execute_job(sid, gen, job)
 
 
 def execute_job(sid, gen, job):

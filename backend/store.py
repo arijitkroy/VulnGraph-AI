@@ -25,9 +25,26 @@ def database():
         db.close()
 
 
-def initialize():
+def initialize(migrate=False):
     with database() as db:
         if distributed:
+            if not migrate:
+                info = db.execute(
+                    "SELECT current_user AS name,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user"
+                ).fetchone()
+                if (
+                    info["name"] != "vg_console"
+                    or info["rolsuper"]
+                    or info["rolbypassrls"]
+                ):
+                    raise RuntimeError("Expected restricted API database login")
+                if not db.execute(
+                    "SELECT 1 FROM schema_versions WHERE name='011.sql'"
+                ).fetchone():
+                    raise RuntimeError(
+                        "Run PostgreSQL migrations before starting the API"
+                    )
+                return
             db.execute("SELECT pg_advisory_xact_lock(174631)")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS schema_versions(name text primary key)"
@@ -61,3 +78,9 @@ def initialize():
         db.execute(
             "UPDATE snapshots SET state='INTERRUPTED' WHERE state IN ('QUEUED','PARSING')"
         )
+
+
+if __name__ == "__main__":
+    if not distributed or os.getenv("PGUSER") != "vulngraph":
+        raise SystemExit("Migration role required")
+    initialize(migrate=True)

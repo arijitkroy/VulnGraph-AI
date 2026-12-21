@@ -166,12 +166,15 @@ def login(data: access.Login):
             if expiry <= now:
                 sessions.pop(token, None)
         name = data.username or data.role or "unknown"
+        workspace.set(data.workspace)
+        principal.set(Principal(data.workspace, name, "login", ()))
         if not access.allowed(("login",), 60) or not access.allowed(
             ("login", "local" if name == "admin" else data.workspace, name), 8
         ):
             raise HTTPException(429, "Wait one minute")
         try:
             user = access.identify(data, roles, policy)
+            principal.set(user)
             with database() as db:
                 enrolled = mfa.verify(db, user, data.code.get_secret_value().strip())
             if mfa.required and not enrolled:
