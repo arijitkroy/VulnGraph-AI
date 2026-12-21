@@ -6,7 +6,7 @@ from .store import database
 from .scope import workspace
 from .evidence import records
 from .reports import render, archive
-from .resources import dispatch_limit, job_limit
+from .resources import job_limit
 
 
 def submit(sid, actor, fmt, scope, priority):
@@ -37,7 +37,7 @@ def submit(sid, actor, fmt, scope, priority):
         ).fetchone()["id"]
 
 
-def ready():
+def ready(budget):
     with database() as db:
         return db.execute(
             """UPDATE report_jobs SET state='SENT',updated=now()
@@ -45,7 +45,7 @@ def ready():
           OR (state='SENT' AND updated<now()-interval '2 minutes')
           OR (state='RUNNING' AND updated<now()-make_interval(secs=>?))
           ORDER BY updated LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING id""",
-            (job_limit + 60, dispatch_limit),
+            (job_limit + 60, budget),
         ).fetchall()
 
 

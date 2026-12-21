@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from starlette.concurrency import iterate_in_threadpool
 
 from . import preferences
+from .resources import timeout, keep_alive
 from .store import database, distributed
 from .evidence import records, search, host, Answer
 from .findings import REFERENCE
@@ -192,7 +193,7 @@ def claims(model, inputs):
     payload = dict(
         model=model,
         stream=True,
-        keep_alive=0,
+        keep_alive=keep_alive,
         options={"temperature": 0, "num_predict": 650},
         messages=[
             dict(role="system", content=prompt),
@@ -201,7 +202,7 @@ def claims(model, inputs):
     )
     buffer = ""
     finished = False
-    with httpx.Client(timeout=60, trust_env=False) as client:
+    with httpx.Client(timeout=timeout, trust_env=False) as client:
         with client.stream(
             "POST", f"http://{host}:11434/api/chat", json=payload
         ) as response:

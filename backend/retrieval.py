@@ -4,6 +4,8 @@ import os, re, time, uuid, json, math
 from collections import Counter
 import httpx
 from . import indexes
+from .resources import timeout
+from .store import database
 from .evidence import words, chat, embed, ollama, Answer
 
 identifier = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|CWE-\d+|GHSA-[\w-]+)\b", re.I)
@@ -36,7 +38,7 @@ def conflicts(items):
 
 def rerank(query, keys, docs):
     if cross:
-        with httpx.Client(timeout=60, trust_env=False) as client:
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
             rows = (
                 client.post(
                     cross + "/rerank",
@@ -77,6 +79,16 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
         if kind == "all" or x["kind"] == kind
     }
     metadata = {x["key"]: x for x in items}
+    generation = None
+    if docs:
+        with database() as db:
+            row = db.execute(
+                "SELECT generation FROM jobs WHERE snapshot=? AND action='index' AND state='COMPLETED'",
+                (sid,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Index changed")
+            generation = row["generation"]
     ids = reference_ids(query)
     parts = [
         p.strip()
@@ -105,9 +117,9 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
             return
         visited.add(text)
         if strategy != "dense":
-            fuse("sparse", indexes.ranked(sid, text, False, kind))
+            fuse("sparse", indexes.ranked(sid, text, False, kind, generation))
         if strategy != "sparse" and encoder:
-            fuse("dense", indexes.ranked(sid, text, True, kind))
+            fuse("dense", indexes.ranked(sid, text, True, kind, generation))
 
     subqueries = list(
         dict.fromkeys([query] + (parts[:3] if adaptive and complex_query else []))
@@ -252,6 +264,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
         embedding=encoder,
         model=model,
         index=indexes.config,
+        generation=generation,
         reranker=("cross-encoder" if cross else "term coverage") if reranked else None,
         retrieval_ms=round(1000 * (before - t)),
         rerank_ms=round(1000 * (elapsed - before)),

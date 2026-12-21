@@ -5,6 +5,16 @@ x-runtime: &runtime
   FEED_INTERVAL_HOURS: ${FEED_INTERVAL_HOURS:-6}
   FEED_LOOKBACK_DAYS: ${FEED_LOOKBACK_DAYS:-7}
   CHUNK_BYTES: ${CHUNK_BYTES:-8192}
+  EMBED_BATCH_SIZE: ${EMBED_BATCH_SIZE:-24}
+  INFERENCE_TIMEOUT: ${INFERENCE_TIMEOUT:-60}
+  WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+  DISPATCH_LIMIT: ${DISPATCH_LIMIT:-4}
+  JOB_TIMEOUT: ${JOB_TIMEOUT:-900}
+  MODEL_KEEP_ALIVE: ${MODEL_KEEP_ALIVE:-0}
+  CACHE_TTL: ${CACHE_TTL:-120}
+  QUERY_CACHE: ${QUERY_CACHE:-128}
+  EMBED_CACHE: ${EMBED_CACHE:-256}
+  GRAPH_NEIGHBORS: ${GRAPH_NEIGHBORS:-30}
   EMBED_SYMBOLS: ${EMBED_SYMBOLS:-0}
   PGUSER: vg_worker
   PGPASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
@@ -115,7 +125,9 @@ services:
       retries: 20
   worker:
     <<: *service
-    command: ["celery","-A","backend.jobs:app","worker","--concurrency=1","--loglevel=WARNING"]
+    command: ["celery","-A","backend.jobs:app","worker","--loglevel=WARNING"]
+    mem_limit: ${WORKER_MEMORY:-1536m}
+    cpus: ${WORKER_CPUS:-2}
     depends_on:
       console: {condition: service_healthy}
       qdrant: {condition: service_started}

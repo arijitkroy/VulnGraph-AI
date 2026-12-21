@@ -7,7 +7,7 @@ from .scope import workspace
 from .inventory import ingest
 from .evidence import records
 from . import indexes, navigation, exports
-from .resources import dispatch_limit, job_limit
+from .resources import dispatch_limit, job_limit, concurrency, memory_pressure
 import json
 
 app = Celery("vulngraph", broker=os.environ["BROKER_URL"])
@@ -15,6 +15,7 @@ app.conf.update(
     task_ignore_result=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    worker_concurrency=concurrency,
     accept_content=["json"],
     task_time_limit=job_limit,
     task_soft_time_limit=job_limit - 15,
@@ -55,29 +56,39 @@ def enqueue(db, sid, action, payload=None):
 
 @app.task
 def dispatch():
+    pressure = memory_pressure()
+    if pressure is not None and pressure >= 0.90:
+        print(
+            json.dumps(
+                {"event": "dispatch_deferred", "memory_ratio": round(pressure, 3)}
+            ),
+            flush=True,
+        )
+        return
+    budget = 1 if pressure is not None and pressure >= 0.75 else dispatch_limit
     with database() as db:
         owners = db.execute("SELECT slug FROM workspaces ORDER BY slug").fetchall()
     for row in owners:
         owner = row["slug"]
         token = workspace.set(owner)
         try:
-            dispatch_workspace(owner)
+            dispatch_workspace(owner, budget)
         finally:
             workspace.reset(token)
 
 
-def dispatch_workspace(owner):
+def dispatch_workspace(owner, budget):
     with database() as db:
         rows = db.execute(
             """UPDATE jobs SET state='SENT',updated=now() WHERE snapshot IN
   (SELECT snapshot FROM jobs WHERE (state='QUEUED' AND available<=now()) OR (state='SENT' AND updated<now()-interval '2 minutes')
    OR (state='RUNNING' AND updated<now()-make_interval(secs=>?))
    ORDER BY updated LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING snapshot,generation""",
-            (job_limit + 60, dispatch_limit),
+            (job_limit + 60, budget),
         ).fetchall()
     for row in rows:
         process.delay(row["snapshot"], row["generation"], owner)
-    for row in exports.ready():
+    for row in exports.ready(budget):
         report_task.delay(row["id"], owner)
 
 

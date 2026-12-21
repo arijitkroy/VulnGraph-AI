@@ -7,6 +7,7 @@ import httpx
 from neo4j import GraphDatabase
 from .evidence import embed, ollama
 from .scope import workspace
+from . import cache
 from .resources import batch_size, graph_limit, timeout
 
 config = (
@@ -45,6 +46,10 @@ def sparse(text):
 
 
 def dense(texts):
+    return cache.encode(texts, config, encode_batch)
+
+
+def encode_batch(texts):
     service = os.getenv("EMBED_URL")
     if service:
         if service != "http://encoder:80":
@@ -227,7 +232,11 @@ def related(sid, keys):
     ]
 
 
-def ranked(sid, query, semantic, kind):
+def ranked(sid, query, semantic, kind, generation):
+    key = (scope(sid), generation, config, semantic, kind, cache.fingerprint(query))
+    cached = cache.queries.get(key)
+    if cached is not None:
+        return cached
     filters = selector(sid)
     if kind != "all":
         filters["must"].append({"key": "kind", "match": {"value": kind}})
@@ -252,4 +261,6 @@ def ranked(sid, query, semantic, kind):
             .raise_for_status()
             .json()
         )
-    return [(x["payload"]["key"], x["score"]) for x in result["result"]["points"]]
+    pairs = [(x["payload"]["key"], x["score"]) for x in result["result"]["points"]]
+    cache.queries.put(key, pairs)
+    return pairs

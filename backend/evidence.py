@@ -6,6 +6,8 @@ from .remediation import plan
 import httpx
 from pydantic import BaseModel, Field
 from .inventory import clean, digest
+from .resources import timeout, keep_alive
+from .cache import encode
 
 
 def normalize(doc, snapshot):
@@ -85,10 +87,11 @@ embed = os.getenv("EMBED_MODEL")
 
 
 def ollama(route, **params):
-    with httpx.Client(timeout=60, trust_env=False) as client:
+    with httpx.Client(timeout=timeout, trust_env=False) as client:
         return (
             client.post(
-                f"http://{host}:11434/api/{route}", json=dict(**params, keep_alive=0)
+                f"http://{host}:11434/api/{route}",
+                json=dict(**params, keep_alive=keep_alive),
             )
             .raise_for_status()
             .json()
@@ -129,7 +132,11 @@ def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
     if mode in ("dense", "hybrid", "graph") and encoder and docs:
         if len(docs) > 256:
             raise ValueError("Dense retrieval limited to 256 records")
-        vectors = ollama("embed", model=encoder, input=[query, *docs])["embeddings"]
+        vectors = encode(
+            [query, *docs],
+            (encoder, os.getenv("MODEL_REVISION", "1")),
+            lambda texts: ollama("embed", model=encoder, input=texts)["embeddings"],
+        )
         if len(vectors) != len(docs) + 1 or not vectors[0]:
             raise ValueError("Incomplete embedding response")
         fuse(
