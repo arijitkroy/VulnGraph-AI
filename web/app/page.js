@@ -138,6 +138,7 @@ export default function Console() {
     binary = false,
     signal,
   ) {
+    const epoch = session.current;
     const headers = { "X-Console": "1", Authorization: "Bearer " + token };
     if (body !== undefined && !(body instanceof File)) {
       headers["Content-Type"] = "application/json";
@@ -150,13 +151,16 @@ export default function Console() {
       cache: "no-store",
       signal,
     });
+    if (epoch !== session.current) throw Error("Session changed");
     if (!res.ok) {
       if (res.status === 401 && token) reset();
       const data = await res.json().catch(() => ({}));
       throw Error(data.detail || "Request failed " + res.status);
     }
     if (signal) return res;
-    return binary ? res.blob() : res.json();
+    const result = await (binary ? res.blob() : res.json());
+    if (epoch !== session.current) throw Error("Session changed");
+    return result;
   }
   async function run(fn) {
     const epoch = session.current;

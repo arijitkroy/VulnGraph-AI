@@ -145,20 +145,22 @@ export default function Access({ cfg, api, busy, run, message, list }) {
     [error, warn] = useState(""),
     [revision, reload] = useState(0);
   const admin = cfg.role === "admin";
+  const [sessions, setSessions] = useState([]);
   useEffect(() => {
-    if (!admin) return;
     let current = true;
     warn("");
     Promise.all([
-      api("/users"),
-      api("/audit"),
+      admin ? api("/users") : [],
+      admin ? api("/audit") : [],
       cfg.operator ? api("/workspaces") : [],
+      api("/sessions"),
     ])
-      .then(([u, a, w]) => {
+      .then(([u, a, w, s]) => {
         if (current) {
           setUsers(u);
           setEvents(a);
           setSpaces(w);
+          setSessions(s);
         }
       })
       .catch((e) => {
@@ -183,6 +185,38 @@ export default function Access({ cfg, api, busy, run, message, list }) {
   return (
     <>
       {error && <p role="alert">{error}</p>}
+      <details>
+        <summary>Active sessions · {sessions.length} visible</summary>
+        <p>
+          Remaining time is recorded at refresh. Session identifiers are
+          separate from bearer tokens.
+        </p>
+        <button disabled={busy} onClick={() => reload((v) => v + 1)}>
+          Refresh sessions
+        </button>
+        {sessions.map((s) => (
+          <div key={s.id} className="row">
+            <code>{s.id.slice(0, 8)}</code>
+            {s.username} · {s.role} · {Math.ceil(s.seconds_left / 60)} min
+            {s.current ? (
+              <b>This session</b>
+            ) : (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (confirm("Sign out this session for " + s.username + "?"))
+                    run(async () => {
+                      await api("/sessions/" + s.id, {}, "DELETE");
+                      reload((v) => v + 1);
+                    });
+                }}
+              >
+                Revoke
+              </button>
+            )}
+          </div>
+        ))}
+      </details>
       {cfg.named && (
         <section>
           <h2>Change password · {cfg.username}</h2>

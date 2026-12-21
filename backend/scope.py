@@ -1,7 +1,8 @@
 """Workspace context is installed by authenticated requests or the job owner."""
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import uuid4
 
 workspace = ContextVar("workspace")
 
@@ -13,6 +14,7 @@ class Principal:
     role: str
     repositories: tuple[str, ...] | None = None
     operator: bool = False
+    session_id: str = field(default_factory=lambda: uuid4().hex)
 
     def visible(self, alias="s"):
         # Only internal table aliases are interpolated. All data uses placeholders.

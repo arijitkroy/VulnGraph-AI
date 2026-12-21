@@ -49,11 +49,13 @@ async function api(
   download = false,
 ) {
   const headers = { "X-Console": "1", Authorization: "Bearer " + token };
+  const original = token;
   if (body !== undefined && !(body instanceof File)) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(body);
   }
   const res = await fetch("/api/v1" + url, { method, headers, body });
+  if (original !== token) throw Error("Session changed");
   if (!res.ok) {
     if (res.status === 401 && token) login();
     const data = await res.json().catch(() => ({}));
@@ -63,7 +65,9 @@ async function api(
         : "Request failed · " + res.status,
     );
   }
-  return download ? res.blob() : res.json();
+  const result = await (download ? res.blob() : res.json());
+  if (original !== token) throw Error("Session changed");
+  return result;
 }
 function login() {
   generation++;

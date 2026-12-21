@@ -192,6 +192,44 @@ def revoke(sessions, owner, name, keep=None):
 def router(sessions, lock):
     api = APIRouter(prefix="/api/v1")
 
+    def visible_session(owner, other):
+        return owner.workspace == other.workspace and (
+            owner.username == other.username
+            or owner.operator
+            or (owner.role == "admin" and other.role != "admin")
+        )
+
+    @api.get("/sessions")
+    def active_sessions():
+        user = principal.get()
+        with lock:
+            now = time.monotonic()
+            return [
+                dict(
+                    id=other.session_id,
+                    username=other.username,
+                    role=other.role,
+                    current=user.session_id == other.session_id,
+                    seconds_left=int(expiry - now),
+                )
+                for other, expiry in sessions.values()
+                if expiry > now and visible_session(user, other)
+            ]
+
+    @api.delete("/sessions/{session_id}")
+    def end_session(session_id: str):
+        user = principal.get()
+        if user.session_id == session_id:
+            raise HTTPException(409, "Use sign out for the current session")
+        with lock:
+            for token, (other, _) in list(sessions.items()):
+                if other.session_id == session_id and visible_session(user, other):
+                    with database() as db:
+                        audit(db, user, "session.revoke", other.username, 200)
+                    sessions.pop(token, None)
+                    return {"revoked": True}
+        raise HTTPException(404, "Session unavailable")
+
     @api.get("/workspaces")
     def workspaces():
         operator()
