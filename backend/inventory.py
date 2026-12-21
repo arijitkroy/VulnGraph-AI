@@ -302,11 +302,11 @@ def ingest(sid, raw):
         ).rowcount:
             return
         current = db.execute(
-            "SELECT name,origin FROM snapshots WHERE id=?", (sid,)
+            "SELECT owner,name,origin FROM snapshots WHERE id=?", (sid,)
         ).fetchone()
         prior = db.execute(
-            "SELECT id,inventory FROM snapshots WHERE owner='local' AND name=? AND id<? AND state='COMPLETED' AND (origin IS NULL)=(?=0) ORDER BY id DESC LIMIT 1",
-            (current["name"], sid, int(bool(current["origin"]))),
+            "SELECT id,inventory FROM snapshots WHERE owner=? AND name=? AND id<? AND state='COMPLETED' AND (origin IS NULL)=(?=0) ORDER BY id DESC LIMIT 1",
+            (current["owner"], current["name"], sid, int(bool(current["origin"]))),
         ).fetchone()
     try:
         previous = {}

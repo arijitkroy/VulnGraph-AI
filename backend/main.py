@@ -40,6 +40,7 @@ from .dependencies import review as package_review
 from .risk import Context, score, CUTS
 from .findings import annotate, compare_findings
 from . import preferences, conversations
+from .scope import workspace, principal, Principal
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
 if not roles["admin"]:
@@ -82,6 +83,7 @@ async def guard(request: Request, call_next):
         if time.monotonic() > expiry:
             return Response(status_code=401)
         request.state.actor = actor
+        workspace.set("local")
         request.state.token = token
     started = time.monotonic()
     response = await call_next(request)

@@ -6,6 +6,7 @@ from functools import lru_cache
 import httpx
 from neo4j import GraphDatabase
 from .evidence import embed, ollama
+from .scope import workspace
 
 config = (
     "v2-"
@@ -18,7 +19,7 @@ url = os.getenv("QDRANT_URL", "http://qdrant:6333")
 
 
 def scope(sid):
-    return "local:" + str(sid)
+    return workspace.get() + ":" + str(sid)
 
 
 def document(item):
