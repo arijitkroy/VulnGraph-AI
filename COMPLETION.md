@@ -19,7 +19,7 @@
 | Retrieval | Seven modes over imported records, rank fusion, two-hop graph lookup, optional BGE inference, bounded adaptive correction, structured Ollama summaries, citation checks and JSON traces | No general contradiction detection or independent validation of statements |
 | [Assistant](ASSISTANT.md) | Streaming evidence and cited statements, account history, finding threads, prior questions, local source previews, graph links and context inspection | Statement-level streaming, bounded history, no arbitrary provider endpoints or full repository reasoning |
 | Settings | Versioned deployment policy, local model defaults, retrieval controls, session revocation, import and context limits | Single API process, provider infrastructure and credentials remain deployment-managed |
-| Access | [Named accounts, workspace and repository grants, Argon2id, revocable sessions, rate limits and security events](ACCESS.md) | Shared infrastructure and public catalog, one API process, no TLS, MFA or database row-level isolation |
+| Access | [Named accounts, workspace and repository grants, Argon2id, revocable sessions, rate limits and security events](ACCESS.md) | Shared infrastructure and public catalog, one API process |
 | Reporting | Filtered assessment preview, executive summaries, evidence locations, JSON, Markdown, HTML, PDF, SARIF and CycloneDX, retained report history | Synchronous generation, no schema certification or source excerpts |
 
 See [stack details](STACK.md) for service boundaries, optional CPU and GPU configuration, retention and recovery. The base profile avoids a model requirement. Each application service is capped at 1536 MiB. Optional model containers have separate limits. The original SQLite mode remains available for smaller deployments.
@@ -58,6 +58,12 @@ Python compilation, Black checks, Next.js production compilation and static expo
 ## Access management milestone
 
 Python compilation, Black, JavaScript syntax, Next.js production export and base, BGE and GPU Compose configuration checks completed. SQLite 008 and PostgreSQL 009 migrations, authorization flows, service integrations and browser behavior have not been executed. No independent tests or benchmarks were run. See the [owner verification plan](ACCESS.md#owner-verification-plan).
+
+## Authentication, HTTPS and row-level security
+
+[Deployment guide](HARDENING.md). Added encrypted TOTP enrollment and recovery codes, optional HTTPS with manual certificate rotation, restricted PostgreSQL runtime roles and forced row policies. SQLite uses application authorization. The base HTTP profile remains available. Certificate renewal and trust installation are manual.
+
+Dependency dry run, Python compilation, Black checks, standalone JavaScript syntax, Next.js production export and five Compose combinations completed. No keys were generated, migrations applied, application services launched or live MFA, TLS or database checks performed. No tests or benchmarks were run.
 
 ## Independent evaluation guide
 

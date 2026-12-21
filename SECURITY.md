@@ -1,6 +1,6 @@
 # Operating boundary
 
-Use only on a trusted local machine with authorized, sanitized inputs. Do not expose the service through a public listener or proxy. [Named accounts and workspace grants](ACCESS.md) provide application-level isolation. The deployment operator has access across workspaces. No TLS or database row-level security is provided.
+Use only on a trusted local machine with authorized, sanitized inputs. Do not expose the service through a public listener or proxy. [Named accounts and workspace grants](ACCESS.md) provide application-level isolation. The deployment operator has access across workspaces. See [MFA, TLS and PostgreSQL row policies](HARDENING.md). HTTPS requires the TLS profile. SQLite relies on application authorization.
 
 Argon2id hashes generated per the README stay outside version control. Protect .env, process configuration, backups and exports. Bearer tokens live in page memory and expire after 5–60 minutes, defaulting to one hour. Restart to revoke all sessions. Login allows eight attempts per workspace and username and 60 globally per minute. Authenticated requests are limited to 300 per workspace and username per minute. Password changes allow five attempts per minute. Limits and active sessions are process-local.
 
@@ -8,11 +8,11 @@ Conversation history is scoped to username and snapshot. Anyone sharing a deploy
 
 The parser reads archive entries in memory without extraction or executing repository scripts. It runs in a separate process with a 45-second timeout. Linux limits parser address space to 512 MiB and CPU time to 30 seconds. The process shares filesystem privileges with the API. This is insufficient isolation for hostile uploads.
 
-In distributed mode PostgreSQL temporarily stores the complete archive as a job payload. Pending or interrupted work can retain it until processing completes, fails permanently or is cancelled. Redis transports task identifiers and generation numbers. The parser has the worker's filesystem privileges. Neither deployment is a sandbox for adversarial inputs.
+In distributed mode PostgreSQL temporarily stores the complete archive as a job payload. Pending or interrupted work can retain it until processing completes, fails permanently or is cancelled. Redis transports workspace slugs, task identifiers and generation numbers. The parser has the worker's filesystem privileges. Neither deployment is a sandbox for adversarial inputs.
 
 Treat source paths, hashes, term vectors, inferred model output, review decisions and logs as sensitive. Pattern redaction is incomplete. Remove secrets before importing records. Local inference can receive queries and imported text. Only use trusted, offline providers. The distributed citation checks do not establish factual correctness.
 
-Storage is unencrypted at application level. Admin deletion cascades to records, decisions and traces. Distributed graph and vector removal happens asynchronously and may require retry. Verify job status before considering cleanup complete. Backups, database pages, write-ahead logs and downloaded copies may retain deleted information. Encrypt volumes, keep .env private and restrict Docker access. Report problems privately with sanitized diagnostics.
+Most stored content is unencrypted at application level. MFA seeds use Fernet encryption and recovery codes are stored as hashes. Admin deletion cascades to records, decisions and traces. Distributed graph and vector removal happens asynchronously and may require retry. Verify job status before considering cleanup complete. Backups, database pages, write-ahead logs and downloaded copies may retain deleted information. Encrypt volumes, keep .env private and restrict Docker access. Report problems privately with sanitized diagnostics.
 
 Use a read-only token limited to the configured GitHub repository. Keep it out of request bodies, repository URLs and commits. Server-side ignore rules do not prevent transmission of files from the local folder picker. Review the selection before upload. Paths and symbol names may be sensitive. Set EMBED_SYMBOLS only when the local encoder is authorized to process them.
 

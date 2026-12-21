@@ -2,7 +2,7 @@
 
 ## Upgrade and sign in
 
-Back up the SQL database, index volumes and deployment configuration together. Stop older API and worker processes before upgrading. Start the updated API to apply SQLite migration 008 or PostgreSQL migration 009 before allowing workers to process jobs. Keep one API process. Revert using a consistent backup and matching application release.
+Back up the SQL database, index volumes and deployment configuration together. Stop older API and worker processes before upgrading. Follow the [upgrade guide](HARDENING.md) for SQLite migration 009 or PostgreSQL migrations through 011 before allowing workers to process jobs. Keep one API process. Revert using a consistent backup and matching application release.
 
 Existing snapshots, jobs, conversations and derived index keys retain the local workspace. Sign in with workspace ID **local**, username **admin** and the existing deployment password. The optional reviewer and viewer deployment accounts continue to work only in local. Their existing conversations remain accessible through those shared logins. Prefer named users for individual attribution.
 
@@ -16,7 +16,7 @@ Existing snapshots, jobs, conversations and derived index keys retain the local 
 
 | Identity | Access |
 | --- | --- |
-| Deployment operator (admin) | Sign in to any existing workspace, create workspaces, appoint administrators, configure global settings and feeds, use the configured private GitHub credential, inspect global metrics and revoke all other sessions |
+| Deployment operator (admin) | Sign in to any existing workspace, create workspaces, appoint administrators, configure global settings and feeds, use the configured private GitHub credential, inspect metrics and revoke all other sessions |
 | Named workspace administrator | All workspace repositories, imports, reindexing, cancellation, deletion, audit history, managing non-admin accounts and their sessions, pinning public advisories |
 | Reviewer | Granted repositories, finding decisions, saving exports and viewer capabilities |
 | Viewer | Granted repository data, search, personal conversations and downloads, including saved reports for those repositories |
@@ -25,11 +25,11 @@ The deployment operator also has workspace administrator permissions in the sele
 
 Repository checks use the authenticated workspace and grants in SQL before serving snapshot routes. Snapshot listing, earlier comparison baselines and job visibility are scoped separately. Worker jobs retain the workspace for asynchronous purge after deletion. Qdrant payloads and Neo4j nodes use workspace and snapshot ID together. Snapshot IDs remain globally allocated and are not secrets.
 
-This is logical isolation in one trusted deployment. Database credentials, machines, advisory catalog, feed status, model configuration, service connectivity, queues and capacity are shared. Protect service ports and backups. Use separate deployments for independent trust domains. No database row-level security, TLS termination, external identity provider, MFA or tamper-proof audit store is included.
+This is logical isolation in one trusted deployment. Database credentials, machines, advisory catalog, feed status, model configuration, service connectivity, queues and capacity are shared. Protect service ports and backups. Use separate deployments for independent trust domains. PostgreSQL adds row-level policies. HTTPS and mandatory TOTP enrollment are configurable. No external identity provider or tamper-proof audit store is included.
 
 ## API
 
-Use the authenticated API conventions in [README](README.md). Login accepts workspace, username and password. Legacy role and password requests default to local. All other routes use the workspace bound to the token.
+Use the authenticated API conventions in [README](README.md). Login accepts workspace, username, password and a code when enrolled. Legacy role and password requests default to local. All other routes use the workspace bound to the token.
 
 | Route under /api/v1 | Operation |
 | --- | --- |

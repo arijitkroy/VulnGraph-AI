@@ -2,6 +2,8 @@
 
 The default Compose file builds a Next.js App Router static export and serves it from FastAPI on one origin. Only the loopback web port is published. [Logical workspaces](ACCESS.md) share one infrastructure deployment. Keep the service private. The original SQLite installation remains separate.
 
+Read [deployment hardening](HARDENING.md) before upgrading, enabling HTTPS or requiring MFA.
+
 ## First deployment on Windows
 
 Use Docker Desktop with Linux containers, Compose v2 and Python 3.12. From the repository root in PowerShell, run the following once.
@@ -14,9 +16,9 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Open http://127.0.0.1:8080 and sign in as admin in workspace local. The helper prompts twice for the password and writes an Argon2id hash and five random service credentials. It refuses to overwrite .env. Restrict file access to the operator. When upgrading a previous installation, preserve its .env separately, create a fresh Compose configuration and copy only the desired quoted account hashes. Use hex service passwords for Redis URL compatibility. Avoid shell variables overriding .env. Changing a password in .env alone does not rotate credentials inside initialized volumes.
+Open http://127.0.0.1:8080 and sign in as admin in workspace local. The helper prompts twice for the password and writes an Argon2id hash and seven random service credentials plus the MFA encryption key. It refuses to overwrite .env. Restrict file access to the operator. For existing volumes back up .env and use scripts/upgrade_secrets.py to append missing credentials. Use hex service passwords for Redis URL compatibility. Avoid shell variables overriding .env. Changing a password in .env alone does not rotate credentials inside initialized volumes.
 
-The PostgreSQL initialization SQL creates a separate login with public schema creation privileges on an empty database volume. The API applies ordered migrations in migrations/postgres under an advisory lock. No automatic SQLite conversion is provided. Reimport original archives and records into the new workspace. Keep the previous database for historical decisions. Perform consistent offline backups of .env and all volumes together. Never mix a restored database with unrelated index or broker volumes. To stop, use docker compose down without the volume deletion flag.
+The PostgreSQL initialization SQL creates a separate login with public schema creation privileges on an empty database volume. The provision service prepares restricted runtime logins. The separate migrate service applies ordered migrations in migrations/postgres under an advisory lock. No automatic SQLite conversion is provided. Reimport original archives and records into the new workspace. Keep the previous database for historical decisions. Perform consistent offline backups of .env and all volumes together. Never mix a restored database with unrelated index or broker volumes. To stop, use docker compose down without the volume deletion flag.
 
 For manual UI compilation, use Node 24, run npm ci and npm run build from web, then restart the API from the project root. Without web/out the native profile uses the original frontend. The container always builds Next.js. For distributed operation keep one API process, a dedicated scheduler and a worker. Do not set PGHOST for SQLite operation.
 
@@ -64,7 +66,7 @@ sequenceDiagram
  API-->>UI: Ranked context and optional summary
 ```
 
-Redis carries job identifiers. PostgreSQL retains one latest job per snapshot. The five-second scheduler redispatches stale deliveries after two minutes and stale running jobs after sixteen minutes. The Celery hard limit is fifteen minutes. Failed operations have up to three claims, except invalid archives which need a fresh upload. A newer generation supersedes older work. A separate transaction serializes mutations by snapshot. Cancellation prevents publishing an in-flight parse. Snapshot deletion removes authoritative records and queues asynchronous cleanup. Check Recent jobs for failures and retry failed index or purge work. Do not assume deletion is complete while purge is pending.
+Redis carries workspace identifiers, job identifiers and generation numbers. PostgreSQL retains one latest job per snapshot. The five-second scheduler redispatches stale deliveries after two minutes and stale running jobs after sixteen minutes. The Celery hard limit is fifteen minutes. Failed operations have up to three claims, except invalid archives which need a fresh upload. A newer generation supersedes older work. A separate transaction serializes mutations by snapshot. Cancellation prevents publishing an in-flight parse. Snapshot deletion removes authoritative records and queues asynchronous cleanup. Check Recent jobs for failures and retry failed index or purge work. Do not assume deletion is complete while purge is pending.
 
 ## Retrieval protocol
 
@@ -88,7 +90,7 @@ Use the authentication and write headers in README.md. All paths below are relat
 | GET /jobs/events | Authenticated SSE changes with three-second checks and bounded stream lifetime |
 | POST /jobs/{sid}/retry | Admin retry of a failed purge or index |
 | POST /snapshots/{sid}/index | Admin request to resynchronize a completed snapshot |
-| GET /metrics | Deployment operator Prometheus text counts for jobs, records, snapshots, traces and reviews |
+| GET /metrics | Deployment operator Prometheus text counts subject to row policies for jobs, records, snapshots, traces and reviews |
 | POST /snapshots/{sid}/search | JSON query, mode and optional kind of all, finding or knowledge |
 
 Health checks cover metadata availability only. For 409 index errors inspect job state, ensure model settings match and request reindexing. For 502 responses check Qdrant, Neo4j and model readiness. If jobs remain queued inspect scheduler and worker service logs locally. The API emits request durations using route templates. Keep infrastructure logs private.

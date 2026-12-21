@@ -4,6 +4,8 @@ Local console for reviewing existing SARIF findings alongside a repository inven
 
 ## Recommended deployment
 
+**Upgrading an existing installation?** Read the [MFA, HTTPS and PostgreSQL migration guide](HARDENING.md) first. The distributed profile requires two additional database credentials.
+
 Follow [the distributed setup guide](STACK.md) for Next.js, PostgreSQL, Celery, Redis, Qdrant and Neo4j. It covers initial credentials, migration boundaries, optional BGE profiles, job recovery and advanced retrieval.
 
 ## Standalone Windows PowerShell setup (SQLite)
@@ -38,7 +40,7 @@ The default CPU-only profile uses lexical search without model calls. Set EMBED_
 
 ## API
 
-All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. POST /login accepts JSON with workspace, username and password. Use Authorization: Bearer followed by the returned token for subsequent requests. GET /openapi.json provides the schema. GET /health checks the configured SQL database. POST /logout invalidates the session.
+All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. POST /login accepts JSON with workspace, username, password and an authenticator or recovery code when enrolled. Use Authorization: Bearer followed by the returned token for subsequent requests. GET /openapi.json provides the schema. GET /health checks the configured SQL database. POST /logout invalidates the session.
 
 | Route | Operation |
 |---|---|
