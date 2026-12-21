@@ -456,7 +456,7 @@ def detail(sid: int):
         state = "Local search"
         if distributed:
             indexed = db.execute(
-                "SELECT collection,config,navigation FROM indexed WHERE snapshot=?",
+                "SELECT collection,config,navigation FROM indexed i JOIN jobs j ON j.snapshot=i.snapshot WHERE i.snapshot=? AND j.action='index' AND j.state='COMPLETED'",
                 (sid,),
             ).fetchone()
             state = "No index recorded"
@@ -590,13 +590,21 @@ def symbols(sid: int, query: str):
 def cancel(sid: int, request: Request):
     require(request)
     with database() as db:
+        if distributed:
+            job = db.execute(
+                "UPDATE jobs SET generation=generation+1,state='CANCELLED',updated=now(),payload=NULL WHERE snapshot=? AND action IN ('parse','index') AND state IN ('QUEUED','RUNNING','SENT') RETURNING action",
+                (sid,),
+            ).fetchone()
+            if not job:
+                raise HTTPException(409, "Job ended")
+            if job["action"] == "index":
+                return {"state": "CANCELLED"}
         if not db.execute(
             "UPDATE snapshots SET state='CANCELLED' WHERE id=? AND state IN ('QUEUED','PARSING')",
             (sid,),
         ).rowcount:
             raise HTTPException(409, "Job ended")
-        if distributed:
-            db.execute("DELETE FROM jobs WHERE snapshot=? AND action='parse'", (sid,))
+        return {"state": "CANCELLED"}
 
 
 @app.delete(route)
@@ -719,7 +727,7 @@ def jobs():
             else:
                 condition = "j.workspace=s.owner AND " + condition
             return db.execute(
-                "SELECT j.snapshot,j.action,j.state,j.attempts,j.updated,j.error,j.duration_ms FROM jobs j LEFT JOIN snapshots s ON s.id=j.snapshot WHERE "
+                "SELECT j.snapshot,j.action,j.generation,j.stage,j.units,j.total,j.state,j.attempts,j.updated,j.error,j.duration_ms FROM jobs j LEFT JOIN snapshots s ON s.id=j.snapshot WHERE "
                 + condition
                 + " ORDER BY j.updated DESC LIMIT 100",
                 args,
@@ -731,6 +739,20 @@ def jobs():
                 + condition
                 + " ORDER BY id DESC LIMIT 100",
                 args,
+            )
+        ]
+
+
+@app.get(base + "/jobs/history")
+def job_history(before: int = 2**63 - 1):
+    if not distributed:
+        return []
+    with database() as db:
+        return [
+            dict(r)
+            for r in db.execute(
+                "SELECT id,snapshot,action,generation,attempt,state,stage,duration_ms,error,recorded FROM job_events WHERE workspace=? AND id<? ORDER BY id DESC LIMIT 100",
+                (workspace.get(), before),
             )
         ]
 
@@ -791,7 +813,7 @@ def retry(sid: int, request: Request):
         if (
             not distributed
             or not db.execute(
-                "UPDATE jobs SET generation=generation+1,state='QUEUED',updated=now(),attempts=0,error=NULL WHERE snapshot=? AND workspace=? AND state='FAILED' AND action IN ('purge','index')",
+                "UPDATE jobs SET generation=generation+1,state='QUEUED',stage='QUEUED',units=0,total=0,available=now(),updated=now(),attempts=0,error=NULL,duration_ms=NULL WHERE snapshot=? AND workspace=? AND state IN ('FAILED','CANCELLED') AND action IN ('purge','index')",
                 (sid, workspace.get()),
             ).rowcount
         ):

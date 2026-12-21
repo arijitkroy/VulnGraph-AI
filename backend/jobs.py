@@ -1,4 +1,4 @@
-"""Postgres outbox. Only snapshot IDs and generation numbers cross Redis."""
+"""Postgres outbox. Only job identifiers and workspace slugs cross Redis."""
 
 import os, time
 from celery import Celery
@@ -7,6 +7,7 @@ from .scope import workspace
 from .inventory import ingest
 from .evidence import records
 from . import indexes, navigation
+from .resources import dispatch_limit, job_limit
 import json
 
 app = Celery("vulngraph", broker=os.environ["BROKER_URL"])
@@ -15,7 +16,8 @@ app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     accept_content=["json"],
-    task_time_limit=900,
+    task_time_limit=job_limit,
+    task_soft_time_limit=job_limit - 15,
     beat_schedule={
         "dispatch": {"task": "backend.jobs.dispatch", "schedule": 5.0},
         "advisories": {"task": "backend.jobs.due_advisories", "schedule": 60.0},
@@ -46,7 +48,7 @@ def enqueue(db, sid, action, payload=None):
     db.execute(
         """INSERT INTO jobs(snapshot,action,payload,workspace) VALUES(?,?,?,?)
  ON CONFLICT(snapshot) DO UPDATE SET generation=jobs.generation+1,action=excluded.action,
- payload=excluded.payload,state='QUEUED',updated=now(),attempts=0,error=NULL,duration_ms=NULL""",
+ payload=excluded.payload,state='QUEUED',stage='QUEUED',units=0,total=0,available=now(),updated=now(),attempts=0,error=NULL,duration_ms=NULL""",
         (sid, action, payload, workspace.get()),
     )
 
@@ -68,9 +70,10 @@ def dispatch_workspace(owner):
     with database() as db:
         rows = db.execute(
             """UPDATE jobs SET state='SENT',updated=now() WHERE snapshot IN
-  (SELECT snapshot FROM jobs WHERE state='QUEUED' OR (state='SENT' AND updated<now()-interval '2 minutes')
-   OR (state='RUNNING' AND updated<now()-interval '16 minutes')
-   ORDER BY updated LIMIT 12 FOR UPDATE SKIP LOCKED) RETURNING snapshot,generation"""
+  (SELECT snapshot FROM jobs WHERE (state='QUEUED' AND available<=now()) OR (state='SENT' AND updated<now()-interval '2 minutes')
+   OR (state='RUNNING' AND updated<now()-make_interval(secs=>?))
+   ORDER BY updated LIMIT ? FOR UPDATE SKIP LOCKED) RETURNING snapshot,generation""",
+            (job_limit + 60, dispatch_limit),
         ).fetchall()
     for row in rows:
         process.delay(row["snapshot"], row["generation"], owner)
@@ -94,7 +97,7 @@ def claim(sid, gen):
         lock.execute("SELECT pg_advisory_xact_lock(?)", (sid,))
         with database() as db:
             job = db.execute(
-                """UPDATE jobs SET state='RUNNING',updated=now(),attempts=attempts+1
+                """UPDATE jobs SET state='RUNNING',stage=CASE action WHEN 'parse' THEN 'PARSING' WHEN 'index' THEN 'INDEXING' ELSE 'PURGING' END,units=0,total=0,duration_ms=NULL,error=NULL,updated=now(),attempts=attempts+1
     WHERE snapshot=? AND generation=? AND state='SENT' RETURNING action,payload,attempts,workspace""",
                 (sid, gen),
             ).fetchone()
@@ -124,6 +127,20 @@ def execute_job(sid, gen, job):
     started = time.monotonic()
     error = None
     state = "COMPLETED"
+    published = 0.0
+
+    def progress(stage, units=0, total=0):
+        nonlocal published
+        if 0 < units < total and time.monotonic() - published < 1:
+            return
+        published = time.monotonic()
+        with database() as db:
+            if not db.execute(
+                "UPDATE jobs SET stage=?,units=?,total=?,updated=now() WHERE snapshot=? AND generation=? AND state='RUNNING'",
+                (stage, units, total, sid, gen),
+            ).rowcount:
+                raise InterruptedError("Job superseded")
+
     try:
         if job["action"] != "purge":
             with database() as db:
@@ -142,15 +159,16 @@ def execute_job(sid, gen, job):
                     state = "FAILED"
                     error = "Inventory unavailable"
         elif job["action"] == "index":
+            progress("VALIDATING")
             with database() as db:
                 items = records(db, sid)
                 inventory = db.execute(
                     "SELECT inventory FROM snapshots WHERE id=?", (sid,)
                 ).fetchone()
             if inventory:
-                navigation.sync(sid, json.loads(inventory["inventory"]))
+                navigation.sync(sid, json.loads(inventory["inventory"]), progress)
             if items:
-                indexes.sync(sid, items)
+                indexes.sync(sid, items, progress)
         else:
             indexes.purge(sid)
     except Exception as exc:
@@ -158,13 +176,14 @@ def execute_job(sid, gen, job):
         state = "FAILED" if job["attempts"] >= 3 else "QUEUED"
     with database() as db:
         updated = db.execute(
-            """UPDATE jobs SET state=?,updated=now(),error=?,duration_ms=?,
+            """UPDATE jobs SET state=?,updated=now(),error=?,duration_ms=?,available=now()+make_interval(secs=>?),
    payload=CASE WHEN ?='QUEUED' THEN payload ELSE NULL END
-   WHERE snapshot=? AND generation=?""",
+   WHERE snapshot=? AND generation=? AND state='RUNNING'""",
             (
                 state,
                 error,
                 int(1000 * (time.monotonic() - started)),
+                5 * 2 ** (job["attempts"] - 1) if state == "QUEUED" else 0,
                 state,
                 sid,
                 gen,

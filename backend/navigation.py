@@ -1,6 +1,7 @@
 """Incremental Qdrant directory of declarations, separate from imported evidence."""
 
 import os, uuid, hashlib, re
+from .resources import batch_size
 from .indexes import client, config, scope, sparse, dense, selector, embed
 
 semantic = bool(embed and os.getenv("EMBED_SYMBOLS") == "1")
@@ -46,7 +47,7 @@ def point(sid, key):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, scope(sid) + ":nav:" + key))
 
 
-def sync(sid, inventory):
+def sync(sid, inventory, progress):
     unique = {key: text for key, text, _ in labels(inventory)}
     if not unique:
         return
@@ -57,8 +58,9 @@ def sync(sid, inventory):
             exists.raise_for_status()
         ready = exists.status_code == 200
         keys = list(unique)
-        for n in range(0, len(keys), 24):
-            batch = keys[n : n + 24]
+        for n in range(0, len(keys), batch_size):
+            progress("SYMBOLS", n, len(keys))
+            batch = keys[n : n + batch_size]
             known = {}
             if ready:
                 ids = [
@@ -125,6 +127,8 @@ def sync(sid, inventory):
             c.put(
                 base + "/points?wait=true", json={"points": points}
             ).raise_for_status()
+
+    progress("SYMBOLS", len(keys), len(keys))
 
 
 def lookup(sid, inventory, query):

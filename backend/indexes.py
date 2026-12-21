@@ -7,6 +7,7 @@ import httpx
 from neo4j import GraphDatabase
 from .evidence import embed, ollama
 from .scope import workspace
+from .resources import batch_size, graph_limit, timeout
 
 config = (
     "v2-"
@@ -48,7 +49,7 @@ def dense(texts):
     if service:
         if service != "http://encoder:80":
             raise ValueError("Only internal encoder supported")
-        with httpx.Client(timeout=120, trust_env=False) as client:
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
             result = (
                 client.post(
                     service + "/embed", json={"inputs": texts, "truncate": True}
@@ -114,14 +115,15 @@ def purge(sid):
     cypher("MATCH (n:EvidenceEntity {scope:$scope}) DETACH DELETE n", scope=scope(sid))
 
 
-def sync(sid, items):
+def sync(sid, items, progress):
     base = "/collections/" + collection
     with client() as c:
         cypher(
             "CREATE CONSTRAINT evidence_scope IF NOT EXISTS FOR (n:EvidenceEntity) REQUIRE (n.scope,n.uid) IS UNIQUE"
         )
-        for start in range(0, len(items), 24):
-            batch = items[start : start + 24]
+        for start in range(0, len(items), batch_size):
+            progress("EVIDENCE", start, len(items))
+            batch = items[start : start + batch_size]
             ids = [
                 str(uuid.uuid5(uuid.NAMESPACE_URL, scope(sid) + ":" + i["key"]))
                 for i in batch
@@ -207,6 +209,8 @@ def sync(sid, items):
                 rows=edges,
             )
 
+    progress("EVIDENCE", len(items), len(items))
+
 
 def related(sid, keys):
     return [
@@ -215,7 +219,8 @@ def related(sid, keys):
             """UNWIND $keys AS key
  MATCH (e:EvidenceEntity {scope:$scope,uid:key})-[:MENTIONS]->(r:EvidenceEntity {scope:$scope})<-[:MENTIONS]-(n:EvidenceEntity {scope:$scope})
  WHERE NOT n.uid IN $keys
- RETURN n.uid AS key,count(*) AS links ORDER BY links DESC,key LIMIT 30""",
+ RETURN n.uid AS key,count(*) AS links ORDER BY links DESC,key LIMIT $maximum""",
+            maximum=graph_limit,
             keys=keys,
             scope=scope(sid),
         )

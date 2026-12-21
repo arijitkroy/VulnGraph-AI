@@ -430,6 +430,7 @@ export default function Console() {
             "Snapshot",
             "Task",
             "State",
+            "Stage",
             "Attempts",
             "Duration (ms)",
             "Error",
@@ -439,21 +440,61 @@ export default function Console() {
             j.snapshot,
             j.action,
             j.state,
+            j.total ? (
+              <>
+                <progress aria-label={j.stage} max={j.total} value={j.units} />
+                {j.stage} · {j.units}/{j.total}
+              </>
+            ) : (
+              j.stage
+            ),
             j.attempts,
             j.duration_ms,
             j.error,
-            admin && j.state === "FAILED" && j.action !== "parse" && (
+            admin &&
+            j.action === "index" &&
+            ["RUNNING", "SENT", "QUEUED"].includes(j.state) ? (
               <button
                 disabled={busy}
                 onClick={() =>
-                  run(() => api("/jobs/" + j.snapshot + "/retry", {}))
+                  run(() => api("/snapshots/" + j.snapshot + "/cancel", {}))
                 }
               >
-                Retry
+                Cancel
               </button>
+            ) : (
+              admin &&
+              ["FAILED", "CANCELLED"].includes(j.state) &&
+              j.action !== "parse" && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run(() => api("/jobs/" + j.snapshot + "/retry", {}))
+                  }
+                >
+                  Retry
+                </button>
+              )
             ),
           ])}
         />
+        {cfg.stack === "postgres" && (
+          <button
+            disabled={busy}
+            onClick={() =>
+              run(async () =>
+                save(
+                  new Blob([
+                    JSON.stringify(await api("/jobs/history"), null, 2),
+                  ]),
+                  "job-history.json",
+                ),
+              )
+            }
+          >
+            Export latest 100 transitions
+          </button>
+        )}
       </section>
     </>
   );
