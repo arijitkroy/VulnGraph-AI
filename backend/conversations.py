@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from starlette.concurrency import iterate_in_threadpool
 
 from . import preferences
-from . import telemetry
+from . import research, telemetry
 from .resources import timeout, keep_alive
 from .store import database, distributed
 from .evidence import records, search, host, Answer
@@ -39,6 +39,7 @@ class Turn(BaseModel):
     version: int = Field(ge=0)
     mode: str
     model: str = ""
+    disabled: set[research.Stage] = Field(default_factory=set)
     kind: Literal["all", "finding", "knowledge"] = "all"
     topic: Literal["search", "priority", "dependencies", "changes"] = "search"
     context_chars: int = Field(ge=512, le=24000)
@@ -120,6 +121,7 @@ def retrieve(sid, row, items, thread, data, question, limit, encoder):
                 model=None,
                 limit=limit,
                 encoder=encoder,
+                disabled=data.disabled,
             )
         else:
             trace = search(
@@ -128,6 +130,7 @@ def retrieve(sid, row, items, thread, data, question, limit, encoder):
                 [x for x in items if data.kind == "all" or x["kind"] == data.kind],
                 model=None,
                 encoder=encoder,
+                disabled=data.disabled,
                 limit=limit,
             )
         for hit in trace["hits"]:
@@ -275,7 +278,13 @@ def generate(sid, actor, cid, data, row, items, thread, previous, valid, encoder
         revision=row["revision"],
         answer=None,
     )
-    trace["characters"] = sum(map(len, trace["context"]))
+    research.record(
+        trace,
+        row,
+        items,
+        data.context_chars,
+        data.kind if trace["mode"] in preferences.modes else "all",
+    )
     for hit, text in zip(trace["hits"], trace["context"]):
         yield event("evidence", hit=hit, text=text)
     if not trace["hits"]:
@@ -409,6 +418,10 @@ def router(route, snapshot, get_policy, inference, sessions):
             )
         with database() as db:
             thread = load(db, sid, actor, cid)
+            if data.topic == "search" and not thread["finding"]:
+                research.validate(data.mode, data.disabled, policy.encoder())
+            elif data.disabled:
+                raise HTTPException(422, "Retrieval controls apply only to search")
             if thread["version"] != data.version:
                 raise HTTPException(409, "Reload this conversation before sending")
             row = snapshot(db, sid)

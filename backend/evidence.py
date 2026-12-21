@@ -108,7 +108,9 @@ def words(s):
     return Counter(re.findall(r"[\w.-]+", s.lower()))
 
 
-def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
+def search(
+    query, mode, items, *, model=chat, limit=12000, encoder=embed, disabled=frozenset()
+):
     start = time.monotonic()
     docs = [
         " ".join(
@@ -121,16 +123,26 @@ def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
     lex = [sum((q & words(doc)).values()) for doc in docs]
     ranks = Counter()
 
-    def fuse(scores):
+    signals = []
+
+    def fuse(channel, scores):
+        hits = []
         for pos, i in enumerate(
             sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:30]
         ):
             if scores[i] > 0:
                 ranks[i] += 1 / (61 + pos)
+                hits.append((items[i]["key"], scores[i]))
+        signals.append(dict(channel=channel, hits=hits))
 
-    if mode != "dense":
-        fuse(lex)
-    if mode in ("dense", "hybrid", "graph") and encoder and docs:
+    if mode != "dense" and "sparse" not in disabled:
+        fuse("sparse", lex)
+    if (
+        mode in ("dense", "hybrid", "graph")
+        and encoder
+        and docs
+        and "dense" not in disabled
+    ):
         if len(docs) > 256:
             raise ValueError("Dense retrieval limited to 256 records")
         vectors = encode(
@@ -141,13 +153,14 @@ def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
         if len(vectors) != len(docs) + 1 or not vectors[0]:
             raise ValueError("Incomplete embedding response")
         fuse(
+            "dense",
             [
                 sum(a * b for a, b in zip(vectors[0], v, strict=True))
                 for v in vectors[1:]
-            ]
+            ],
         )
     expanded = 0
-    if mode == "graph":
+    if mode == "graph" and "graph" not in disabled:
         paths = {
             items[i]["path"] for i, _ in ranks.most_common(3) if "path" in items[i]
         }
@@ -192,10 +205,15 @@ def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
         id=uuid.uuid4().hex,
         query=clean(query),
         mode=mode,
+        disabled=sorted(disabled),
         model=model,
         embedding=encoder,
         expanded=expanded,
+        signals=signals,
         context=context,
+        candidates=[
+            dict(key=items[i]["key"], score=s) for i, s in ranks.most_common(24)
+        ],
         hits=[dict(key=items[i]["key"], score=s) for i, s in top],
         answer=answer,
         token_usage=usage,

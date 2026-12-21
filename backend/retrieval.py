@@ -72,7 +72,18 @@ def reference_ids(text):
     return {m.upper() for m in identifier.findall(text)}
 
 
-def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=embed):
+def search(
+    sid,
+    query,
+    mode,
+    items,
+    kind,
+    *,
+    model=chat,
+    limit=budget,
+    encoder=embed,
+    disabled=frozenset(),
+):
     t = time.monotonic()
     docs = {
         x["key"]: indexes.document(x)
@@ -117,13 +128,20 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
         if text in visited:
             return
         visited.add(text)
-        if strategy != "dense":
+        if strategy != "dense" and "sparse" not in disabled:
             fuse("sparse", indexes.ranked(sid, text, False, kind, generation))
-        if strategy != "sparse" and encoder:
+        if strategy != "sparse" and encoder and "dense" not in disabled:
             fuse("dense", indexes.ranked(sid, text, True, kind, generation))
 
     subqueries = list(
-        dict.fromkeys([query] + (parts[:3] if adaptive and complex_query else []))
+        dict.fromkeys(
+            [query]
+            + (
+                parts[:3]
+                if adaptive and complex_query and "decompose" not in disabled
+                else []
+            )
+        )
     )
     if docs:
         for part in subqueries:
@@ -135,6 +153,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
     corrections = 0
     if (
         adaptive
+        and "correct" not in disabled
         and docs
         and (
             not ranks
@@ -144,15 +163,24 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
         )
     ):
         corrections = 1
-        terms = sorted(missing())[:3] or sorted(words(query), key=len, reverse=True)[:3]
+        terms = (
+            sorted(missing())[:3]
+            or sorted(words(query), key=lambda word: (-len(word), word))[:3]
+        )
         for term in terms:
             retrieve(term)
         exact = [(k, 1) for k, d in docs.items() if ids & reference_ids(d)]
         if exact:
             fuse("literal", exact[:30], 2)
     expanded = 0
-    if ranks and (strategy == "graph" or mode == "corrective"):
-        neighbors = indexes.related(sid, [k for k, _ in ranks.most_common(5)])
+    seeds, neighbors = [], []
+    if (
+        ranks
+        and "graph" not in disabled
+        and (strategy == "graph" or mode == "corrective")
+    ):
+        seeds = [k for k, _ in ranks.most_common(5)]
+        neighbors = list(indexes.related(sid, seeds))
         expanded = len(neighbors)
         fuse("graph", [(k, 1) for k in neighbors], 0.45)
     candidates = [k for k, _ in ranks.most_common(24)]
@@ -160,7 +188,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
     scores = {k: ranks[k] / maximum for k in candidates}
     reranked = {}
     before = time.monotonic()
-    if candidates and (adaptive or mode == "reranked"):
+    if candidates and "rerank" not in disabled and (adaptive or mode == "reranked"):
         reranked = rerank(query, candidates, docs)
         rerank_ms = round(1000 * (time.monotonic() - before))
         low, high = min(reranked.values()), max(reranked.values())
@@ -170,7 +198,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
                 + rank_weight * (reranked[k] - low) / (high - low)
                 for k in candidates
             }
-    if adaptive:
+    if adaptive and "boost" not in disabled:
         for key in candidates:
             item = metadata[key]
             # Imported provenance labels are operator assertions, never proof.
@@ -254,12 +282,19 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
         id=uuid.uuid4().hex,
         query=query,
         mode=mode,
+        disabled=sorted(disabled),
         strategy=strategy,
         kind=kind,
         subqueries=sorted(visited),
         rerank_weight=rank_weight,
         corrections=corrections,
         signals=signals,
+        candidates=[
+            dict(key=k, rrf=ranks[k], rerank=reranked.get(k), score=scores[k])
+            for k in sorted(candidates, key=scores.get, reverse=True)
+        ],
+        graph_seeds=seeds,
+        related_keys=[k for k in neighbors if k in docs],
         context=context,
         characters=limit - remaining,
         hits=hits,

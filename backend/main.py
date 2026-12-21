@@ -38,7 +38,7 @@ from .dependencies import review as package_review
 from .risk import Context, score, CUTS
 from .findings import annotate, compare_findings
 from . import preferences, conversations, access, mfa
-from . import telemetry
+from . import research, telemetry
 from dataclasses import replace
 from .scope import workspace, principal, Principal
 
@@ -883,6 +883,7 @@ class Query(BaseModel):
     mode: Literal[
         "sparse", "dense", "hybrid", "graph", "adaptive", "corrective", "reranked"
     ]
+    disabled: set[research.Stage] = Field(default_factory=set)
     kind: Literal["finding", "knowledge", "all"] = "all"
 
 
@@ -891,11 +892,12 @@ def ask(sid: int, data: Query, request: Request):
     current = policy
     if data.mode not in current.available_modes():
         raise HTTPException(409, "Mode unavailable with current workspace settings")
+    research.validate(data.mode, data.disabled, current.encoder())
     if not inference.acquire(False):
         raise HTTPException(429, "Search busy")
     try:
         with database() as db:
-            snapshot(db, sid)
+            row = snapshot(db, sid)
             items = records(db, sid)
             if (
                 distributed
@@ -921,6 +923,7 @@ def ask(sid: int, data: Query, request: Request):
                     model=current.model,
                     limit=current.context_chars,
                     encoder=current.encoder(),
+                    disabled=data.disabled,
                 )
             else:
                 trace = search(
@@ -930,12 +933,14 @@ def ask(sid: int, data: Query, request: Request):
                     model=current.model,
                     limit=current.context_chars,
                     encoder=current.encoder(),
+                    disabled=data.disabled,
                 )
         except Exception:
             raise HTTPException(
                 502,
                 "Check indexes, model availability, context size and response schema",
             )
+        research.record(trace, row, items, current.context_chars, data.kind)
         telemetry.observe(trace)
         with database() as db:
             db.execute(
