@@ -7,3 +7,8 @@ node_modules/
 .next/
 web/out/
 models/
+tls/
+*.pem
+*.key
+*.p12
+*.pfx

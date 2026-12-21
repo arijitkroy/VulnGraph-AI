@@ -203,6 +203,30 @@ export default function Settings({ cfg, admin, api, run, busy, message }) {
         </fieldset>
       </form>
       <section>
+        <h2>Transport · {cfg.transport.toUpperCase()}</h2>
+        {cfg.certificate ? (
+          <>
+            <p>Issuer · {cfg.certificate.issuer}</p>
+            <p>Expires {new Date(cfg.certificate.expires).toLocaleString()}</p>
+            {Date.parse(cfg.certificate.expires) - Date.now() <
+              14 * 86400000 && (
+              <p role="alert">
+                Certificate expires within 14 days or has expired. Rotate it and
+                restart the console.
+              </p>
+            )}
+            <p>Loaded certificate SHA-256</p>
+            <code>{cfg.certificate.sha256}</code>
+          </>
+        ) : (
+          <p>
+            {cfg.transport === "https"
+              ? "Certificate details are managed outside this console."
+              : "Unencrypted loopback connection. Use the TLS deployment profile for HTTPS."}
+          </p>
+        )}
+      </section>
+      <section>
         <h2>Service connectivity</h2>
         <button
           disabled={busy}

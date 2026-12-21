@@ -1,0 +1,15 @@
+services:
+  console:
+    command: ["python", "-m", "backend.tls", "serve", "--host", "0.0.0.0", "--directory", "/run/tls"]
+    volumes:
+      - type: bind
+        source: ${TLS_DIRECTORY:-./tls/current}
+        target: /run/tls
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.tls", "health", "--directory", "/run/tls"]
+      interval: 15s
+      timeout: 8s
+      retries: 10

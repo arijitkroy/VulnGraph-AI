@@ -216,6 +216,12 @@ def health():
 @app.get(base + "/settings")
 def settings(request: Request):
     return dict(
+        transport=request.url.scheme,
+        certificate=(
+            json.loads(os.getenv("VG_ACTIVE_CERT", "null"))
+            if request.url.scheme == "https"
+            else None
+        ),
         role=request.state.actor,
         embedding=embed,
         chat=policy.model,
