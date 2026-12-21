@@ -7,6 +7,7 @@ from .scope import workspace
 from .inventory import ingest
 from .evidence import records
 from . import indexes, navigation, exports
+from .telemetry import attempt
 from .resources import dispatch_limit, job_limit, concurrency, memory_pressure
 import json
 
@@ -96,7 +97,8 @@ def dispatch_workspace(owner, budget):
 def report_task(jid, owner):
     token = workspace.set(owner)
     try:
-        exports.process(jid)
+        with attempt("report"):
+            exports.process(jid)
     finally:
         workspace.reset(token)
 
@@ -142,7 +144,8 @@ def claim(sid, gen):
                 )
         if job["workspace"] != workspace.get():
             raise ValueError("Delivery workspace mismatch")
-        execute_job(sid, gen, job)
+        with attempt(job["action"]):
+            execute_job(sid, gen, job)
 
 
 def execute_job(sid, gen, job):

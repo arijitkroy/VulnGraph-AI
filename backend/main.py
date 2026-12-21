@@ -38,6 +38,7 @@ from .dependencies import review as package_review
 from .risk import Context, score, CUTS
 from .findings import annotate, compare_findings
 from . import preferences, conversations, access, mfa
+from . import telemetry
 from dataclasses import replace
 from .scope import workspace, principal, Principal
 
@@ -81,7 +82,12 @@ async def guard(request: Request, call_next):
             or "transfer-encoding" in request.headers
         ):
             return Response(status_code=413)
-    if path.startswith(base) and path not in (base + "/login", base + "/health"):
+    if path.startswith(base) and path not in (
+        base + "/login",
+        base + "/health",
+        base + "/live",
+        base + "/ready",
+    ):
         header = request.headers.get("authorization", "")
         if not header.startswith("Bearer "):
             return Response(status_code=401)
@@ -106,6 +112,8 @@ async def guard(request: Request, call_next):
     started = time.monotonic()
     response = await call_next(request)
     if path.startswith(base):
+        request_id = secrets.token_hex(12)
+        response.headers["X-Request-ID"] = request_id
         template = getattr(request.scope.get("route"), "path", "unknown")
         if hasattr(request.state, "username") and (
             request.method not in ("GET", "HEAD")
@@ -121,10 +129,13 @@ async def guard(request: Request, call_next):
                 target if str(target).isdigit() else "",
                 response.status_code,
             )
+        telemetry.duration("api_response_start", time.monotonic() - started)
+        telemetry.count(f"http_{response.status_code//100}xx_total")
         print(
             json.dumps(
                 {
                     "route": template,
+                    "request_id": request_id,
                     "method": request.method,
                     "status": response.status_code,
                     "ms": round((time.monotonic() - started) * 1000, 2),
@@ -214,6 +225,35 @@ def health():
     with database() as db:
         db.execute("SELECT 1")
     return {"database": "ready"}
+
+
+@app.get(base + "/live")
+def live():
+    return {"live": True}
+
+
+@app.get(base + "/ready")
+def ready():
+    try:
+        with telemetry.timing("readiness"):
+            health()
+            if distributed:
+                from redis import Redis
+
+                with Redis.from_url(
+                    os.environ["BROKER_URL"], socket_connect_timeout=2, socket_timeout=2
+                ) as broker:
+                    if not broker.ping():
+                        raise RuntimeError()
+    except Exception:
+        raise HTTPException(503, "Service not ready")
+    return {"ready": True}
+
+
+@app.get(base + "/operations")
+def operations(fmt: Literal["json", "csv"] = "json"):
+    access.operator()
+    return telemetry.download(fmt)
 
 
 @app.get(base + "/settings")
@@ -781,7 +821,9 @@ async def job_events(request: Request):
 @app.get(base + "/metrics")
 def metrics(request: Request):
     access.operator()
-    lines = []
+    if os.getenv("PROMETHEUS_ENABLED", "1") != "1":
+        raise HTTPException(404, "Metrics disabled")
+    lines = [f"vulngraph_{name} {value}" for name, value in telemetry.sample().items()]
     with database() as db:
         table = "jobs" if distributed else "snapshots"
         for row in db.execute(
@@ -803,7 +845,7 @@ def metrics(request: Request):
                 f'vulngraph_feed_failed{{{labels}}} {int(bool(feed["last_error"]))}'
             )
             lines.append(f'vulngraph_feed_scheduled{{{labels}}} {feed["enabled"]}')
-    return Response("\n".join(lines) + "\n", media_type="text/plain")
+    return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
 
 @app.post(base + "/jobs/{sid}/retry")
@@ -891,6 +933,7 @@ def ask(sid: int, data: Query, request: Request):
                 502,
                 "Check indexes, model availability, context size and response schema",
             )
+        telemetry.observe(trace)
         with database() as db:
             db.execute(
                 "INSERT INTO traces(snapshot,actor,body) VALUES(?,?,?)",

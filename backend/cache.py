@@ -4,6 +4,7 @@ import hashlib, math, time, threading
 from collections import OrderedDict, Counter
 from .resources import batch_size, limit
 from .scope import workspace
+from .telemetry import timing
 
 ttl = limit("CACHE_TTL", 120, 0, 3600)
 
@@ -55,7 +56,8 @@ def encode(texts, model, provider):
     )
     for start in range(0, len(missing), batch_size):
         batch = missing[start : start + batch_size]
-        result = provider([text for _, text in batch])
+        with timing("embedding"):
+            result = provider([text for _, text in batch])
         if len(result) != len(batch):
             raise ValueError("Embedding count mismatch")
         for (key, _), vector in zip(batch, result):

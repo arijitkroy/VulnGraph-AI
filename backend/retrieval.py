@@ -6,6 +6,7 @@ import httpx
 from . import indexes
 from .resources import timeout
 from .store import database
+from .telemetry import tokens
 from .evidence import words, chat, embed, ollama, Answer
 
 identifier = re.compile(r"\b(?:CVE-\d{4}-\d{4,}|CWE-\d+|GHSA-[\w-]+)\b", re.I)
@@ -220,7 +221,10 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
     elif not any(set(words(query)).intersection(words(c)) for c in context):
         reason = "Semantic matches lack literal corroboration"
     answer = None
+    usage = {}
+    inference_started = None
     if model and not reason:
+        inference_started = time.monotonic()
         result = ollama(
             "chat",
             model=model,
@@ -238,6 +242,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
                 },
             ],
         )
+        usage = tokens(result)
         parsed = Answer.model_validate_json(result["message"]["content"])
         if all(1 <= n <= len(context) for n in parsed.citations) and reference_ids(
             parsed.summary
@@ -268,6 +273,11 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
         reranker=("cross-encoder" if cross else "term coverage") if reranked else None,
         retrieval_ms=round(1000 * (before - t)),
         rerank_ms=round(1000 * (elapsed - before)),
-        inference_ms=round(1000 * (time.monotonic() - elapsed)),
+        token_usage=usage,
+        inference_ms=(
+            round(1000 * (time.monotonic() - inference_started))
+            if inference_started
+            else None
+        ),
         ms=round(1000 * (time.monotonic() - t)),
     )

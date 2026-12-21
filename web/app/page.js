@@ -575,7 +575,7 @@ export default function Console() {
               <Factors {...{ api, finish }} />
               <Settings
                 key={cfg.version}
-                {...{ cfg, api, run, busy, message }}
+                {...{ cfg, api, run, busy, message, save }}
                 admin={cfg.operator}
               />
             </>

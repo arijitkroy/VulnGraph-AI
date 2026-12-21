@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from .inventory import clean, digest
 from .resources import timeout, keep_alive
 from .cache import encode
+from .telemetry import tokens
 
 
 def normalize(doc, snapshot):
@@ -162,6 +163,8 @@ def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
         context.append(docs[i][:limit])
         limit -= len(context[-1])
     top = top[: len(context)]
+    retrieved = time.monotonic()
+    usage = {}
     answer = None
     if model and top:
         result = ollama(
@@ -181,6 +184,7 @@ def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
                 },
             ],
         )
+        usage = tokens(result)
         parsed = Answer.model_validate_json(result["message"]["content"])
         if all(1 <= i <= len(top) for i in parsed.citations):
             answer = parsed.model_dump()
@@ -194,5 +198,10 @@ def search(query, mode, items, *, model=chat, limit=12000, encoder=embed):
         context=context,
         hits=[dict(key=items[i]["key"], score=s) for i, s in top],
         answer=answer,
+        token_usage=usage,
+        retrieval_ms=round(1000 * (retrieved - start)),
+        inference_ms=(
+            round(1000 * (time.monotonic() - retrieved)) if model and top else None
+        ),
         ms=round(1000 * (time.monotonic() - start)),
     )

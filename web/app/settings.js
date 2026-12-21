@@ -1,6 +1,15 @@
 import { useState } from "react";
 
-export default function Settings({ cfg, admin, api, run, busy, message }) {
+export default function Settings({
+  cfg,
+  admin,
+  api,
+  run,
+  busy,
+  message,
+  save,
+}) {
+  const [operations, setOperations] = useState(null);
   const [draft, set] = useState(cfg.policy),
     [status, show] = useState(null);
   function field(name, value) {
@@ -226,6 +235,88 @@ export default function Settings({ cfg, admin, api, run, busy, message }) {
           </p>
         )}
       </section>
+      {admin && (
+        <section>
+          <h2>Operations</h2>
+          <p>
+            Process counters reset when the API restarts. Queue and job records
+            reflect the active workspace. Worker timings are in the worker logs.
+          </p>
+          <div className="row">
+            <button
+              disabled={busy}
+              onClick={() =>
+                run(async () => setOperations(await api("/operations")))
+              }
+            >
+              Refresh measurements
+            </button>
+            {["json", "csv"].map((fmt) => (
+              <button
+                key={fmt}
+                disabled={busy}
+                onClick={() =>
+                  run(async () =>
+                    save(
+                      await api(
+                        "/operations?fmt=" + fmt,
+                        undefined,
+                        "GET",
+                        true,
+                      ),
+                      "operations." + fmt,
+                    ),
+                  )
+                }
+              >
+                Download {fmt.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          {operations && (
+            <>
+              <p>
+                Collected {new Date(operations.as_of * 1000).toLocaleString()}
+              </p>
+              <div className="grid">
+                {[
+                  "analysis_queue_depth",
+                  "report_queue_depth",
+                  "analysis_running",
+                  "report_running",
+                  "feed_errors",
+                ].map((key) => (
+                  <section key={key}>
+                    {key.replaceAll("_", " ")}
+                    <output>{operations.measurements[key]}</output>
+                  </section>
+                ))}
+              </div>
+              <details>
+                <summary>All measurements</summary>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Metric</th>
+                      <th>Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(operations.measurements)
+                      .sort(([a], [b]) => a.localeCompare(b))
+                      .map(([key, value]) => (
+                        <tr key={key}>
+                          <td>{key}</td>
+                          <td>{value}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </details>
+            </>
+          )}
+        </section>
+      )}
       <section>
         <h2>Service connectivity</h2>
         <button
