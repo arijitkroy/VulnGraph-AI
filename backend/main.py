@@ -37,7 +37,8 @@ from .advisories import router as advisory_routes
 from .dependencies import review as package_review
 from .risk import Context, score, CUTS
 from .findings import annotate, compare_findings
-from . import preferences, conversations, access
+from . import preferences, conversations, access, mfa
+from dataclasses import replace
 from .scope import workspace, principal, Principal
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
@@ -61,6 +62,7 @@ slots = threading.BoundedSemaphore(3)
 inference = threading.Lock()
 auth_lock = threading.Lock()
 app.include_router(access.router(sessions, auth_lock))
+app.include_router(mfa.router(sessions, auth_lock, roles, lambda: policy))
 
 
 @app.middleware("http")
@@ -87,6 +89,13 @@ async def guard(request: Request, call_next):
         actor, expiry = sessions.get(token, (None, 0))
         if time.monotonic() > expiry:
             return Response(status_code=401)
+        if actor.enroll_only and path not in {
+            base + "/mfa/start",
+            base + "/mfa/confirm",
+            base + "/mfa",
+            base + "/logout",
+        }:
+            return Response(status_code=403)
         if not access.allowed(("api", actor.workspace, actor.username), 300):
             return Response(status_code=429, headers={"Retry-After": "60"})
         workspace.set(actor.workspace)
@@ -158,11 +167,15 @@ def login(data: access.Login):
                 sessions.pop(token, None)
         name = data.username or data.role or "unknown"
         if not access.allowed(("login",), 60) or not access.allowed(
-            ("login", data.workspace, name), 8
+            ("login", "local" if name == "admin" else data.workspace, name), 8
         ):
             raise HTTPException(429, "Wait one minute")
         try:
             user = access.identify(data, roles, policy)
+            with database() as db:
+                enrolled = mfa.verify(db, user, data.code.get_secret_value().strip())
+            if mfa.required and not enrolled:
+                user = replace(user, enroll_only=True)
         except HTTPException:
             with database() as db:
                 if db.execute(
@@ -179,8 +192,12 @@ def login(data: access.Login):
         with database() as db:
             access.audit(db, user, "login", "", 200)
         token = secrets.token_urlsafe(32)
-        sessions[token] = (user, time.monotonic() + policy.session_minutes * 60)
-        return {"token": token}
+        sessions[token] = (
+            user,
+            time.monotonic()
+            + (300 if user.enroll_only else policy.session_minutes * 60),
+        )
+        return {"token": token, "enroll_only": user.enroll_only}
 
 
 @app.post(base + "/logout")

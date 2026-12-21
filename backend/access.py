@@ -95,6 +95,7 @@ def authorize(request: Request):
 
 
 class Login(BaseModel):
+    code: SecretStr = Field(default=SecretStr(""), max_length=64)
     workspace: Name = "local"
     username: Name | None = None
     role: Role | None = None

@@ -2,6 +2,7 @@
 import Assistant from "./assistant";
 import Settings from "./settings";
 import Access from "./access";
+import Factors from "./mfa";
 import Reports from "./reports";
 import Findings from "./findings";
 import dynamic from "next/dynamic";
@@ -109,6 +110,12 @@ export default function Console() {
     [notice, message] = useState(""),
     [busy, working] = useState(false);
   const session = useRef(0);
+  const [limited, restrict] = useState(false),
+    [codes, recover] = useState(null);
+  function finish(recovery) {
+    reset();
+    recover(recovery);
+  }
   const [matches, setMatches] = useState(null);
   const [target, point] = useState(null);
   const directory = useRef(null);
@@ -121,6 +128,7 @@ export default function Console() {
     );
   }
   function reset() {
+    restrict(false);
     session.current++;
     setMatches(null);
     point(null);
@@ -187,7 +195,7 @@ export default function Console() {
     };
   }
   useEffect(() => {
-    if (!token) return;
+    if (!token || limited) return;
     let stopped = false,
       timer;
     const controller = new AbortController();
@@ -281,7 +289,35 @@ export default function Console() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [token, sid, page, version]);
+  }, [token, sid, page, version, limited]);
+  if (codes)
+    return (
+      <main className="gate">
+        <section className="login">
+          <h1>Save recovery codes</h1>
+          <p>
+            Each code works once. Store these privately. Your sessions have been
+            signed out. Wait for a fresh authenticator code before signing in.
+          </p>
+          <pre>{codes.join("\n")}</pre>
+          <button onClick={() => recover(null)}>I saved the codes</button>
+        </section>
+      </main>
+    );
+  if (limited)
+    return (
+      <main className="gate">
+        <Factors {...{ api, finish }} />
+        <button
+          onClick={() => {
+            api("/logout", {}).catch(() => {});
+            reset();
+          }}
+        >
+          Sign out
+        </button>
+      </main>
+    );
   if (!token)
     return (
       <main className="gate">
@@ -290,9 +326,11 @@ export default function Console() {
           <small>WORKSPACE ACCESS</small>
           <h1>Evidence review</h1>
           <form
-            onSubmit={submit(async (f) =>
-              authorize((await api("/login", f)).token),
-            )}
+            onSubmit={submit(async (f) => {
+              const result = await api("/login", f);
+              restrict(result.enroll_only);
+              authorize(result.token);
+            })}
           >
             <label htmlFor="workspace">Workspace ID</label>
             <input
@@ -318,6 +356,16 @@ export default function Console() {
               name="password"
               autoComplete="current-password"
               required
+            />
+            <label htmlFor="code">
+              Authenticator or recovery code if enabled
+            </label>
+            <input
+              id="code"
+              name="code"
+              type="password"
+              autoComplete="one-time-code"
+              maxLength={64}
             />
             <button className="primary" disabled={busy}>
               Sign in
@@ -483,6 +531,7 @@ export default function Console() {
           ) : page === "Settings" ? (
             <>
               <Access {...{ cfg, api, busy, run, message, list }} />
+              <Factors {...{ api, finish }} />
               <Settings
                 key={cfg.version}
                 {...{ cfg, api, run, busy, message }}

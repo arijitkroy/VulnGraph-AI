@@ -72,6 +72,8 @@ services:
     environment:
       <<: *runtime
       ADMIN_HASH: ${ADMIN_HASH:?Set ADMIN_HASH}
+      MFA_KEY: ${MFA_KEY:-}
+      MFA_REQUIRED: ${MFA_REQUIRED:-0}
       GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
       GITHUB_READ_TOKEN: ${GITHUB_READ_TOKEN:-}
       REVIEWER_HASH: ${REVIEWER_HASH:-}

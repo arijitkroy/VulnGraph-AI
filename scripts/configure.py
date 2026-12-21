@@ -4,6 +4,7 @@ from getpass import getpass
 from pathlib import Path
 import secrets, os
 from argon2 import PasswordHasher
+from cryptography.fernet import Fernet
 
 target = Path(".env")
 if target.exists():
@@ -14,6 +15,7 @@ value = getpass("New admin password (minimum 14 characters): ")
 if len(value) < 14 or value != getpass("Confirm password: "):
     raise SystemExit("Password too short or mismatched.")
 lines = ["ADMIN_HASH='" + PasswordHasher().hash(value) + "'"]
+lines.append("MFA_KEY=" + Fernet.generate_key().decode("ascii"))
 for key in (
     "POSTGRES_ROOT_PASSWORD",
     "DB_PASSWORD",

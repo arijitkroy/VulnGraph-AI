@@ -56,6 +56,8 @@ def initialize():
             db.executescript(Path("migrations/007.sql").read_text())
         if db.execute("PRAGMA user_version").fetchone()[0] == 7:
             db.executescript(Path("migrations/008.sql").read_text())
+        if db.execute("PRAGMA user_version").fetchone()[0] == 8:
+            db.executescript(Path("migrations/009.sql").read_text())
         db.execute(
             "UPDATE snapshots SET state='INTERRUPTED' WHERE state IN ('QUEUED','PARSING')"
         )

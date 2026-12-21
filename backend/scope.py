@@ -15,6 +15,7 @@ class Principal:
     repositories: tuple[str, ...] | None = None
     operator: bool = False
     session_id: str = field(default_factory=lambda: uuid4().hex)
+    enroll_only: bool = False
 
     def visible(self, alias="s"):
         # Only internal table aliases are interpolated. All data uses placeholders.

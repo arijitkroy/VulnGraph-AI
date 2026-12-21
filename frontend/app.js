@@ -78,11 +78,22 @@ function login() {
   $("nav").innerHTML = scope.innerHTML = "";
   scope.hidden = $("#exit").hidden = true;
   view.innerHTML =
-    '<section class="login"><small>WORKSPACE ACCESS</small><h1>Review console</h1><form><label>Workspace ID</label><input name="workspace" required value="local" maxlength="48"><label>Username</label><input name="username" required maxlength="48" autocomplete="username"><label>Password</label><input type="password" name="password" required autocomplete="current-password"><button class="primary">Sign in</button></form></section>';
+    '<section class="login"><small>WORKSPACE ACCESS</small><h1>Review console</h1><form><label>Workspace ID</label><input name="workspace" required value="local" maxlength="48"><label>Username</label><input name="username" required maxlength="48" autocomplete="username"><label>Password</label><input type="password" name="password" required autocomplete="current-password"><label>Authenticator or recovery code if enabled</label><input name="code" type="password" autocomplete="one-time-code" maxlength="64"><button class="primary">Sign in</button></form></section>';
   $("form").onsubmit = async (e) => {
     e.preventDefault();
-    token = (await api("/login", Object.fromEntries(new FormData(e.target))))
-      .token;
+    const result = await api(
+      "/login",
+      Object.fromEntries(new FormData(e.target)),
+    );
+    token = result.token;
+    if (result.enroll_only) {
+      await api("/logout", {});
+      login();
+      message(
+        "Complete required authenticator enrollment in the Next.js console.",
+      );
+      return;
+    }
     render();
   };
 }
