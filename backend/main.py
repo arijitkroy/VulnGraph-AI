@@ -39,7 +39,7 @@ from .advisories import router as advisory_routes
 from .dependencies import review as package_review
 from .risk import Context, score, CUTS
 from .findings import annotate, compare_findings
-from . import preferences
+from . import preferences, conversations
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
 if not roles["admin"]:
@@ -381,6 +381,9 @@ def queue_snapshot(name, revision, raw, origin=None):
 
 
 route = base + "/snapshots/{sid}"
+app.include_router(
+    conversations.router(route, snapshot, lambda: policy, inference, sessions)
+)
 
 
 @app.get(route)
