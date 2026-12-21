@@ -826,11 +826,14 @@ def metrics(request: Request):
     lines = [f"vulngraph_{name} {value}" for name, value in telemetry.sample().items()]
     with database() as db:
         table = "jobs" if distributed else "snapshots"
+        states = {}
         for row in db.execute(
             f"SELECT state,count(*) AS n FROM {table} GROUP BY state"
         ):
             state = re.sub("[^A-Z_]", "", row["state"].split(":")[0])
-            lines.append(f'vulngraph_jobs{{state="{state}"}} {row["n"]}')
+            states[state] = states.get(state, 0) + row["n"]
+        for state, total in states.items():
+            lines.append(f'vulngraph_jobs{{state="{state}"}} {total}')
         for name in ("records", "traces", "reviews", "snapshots"):
             count = db.execute(f"SELECT count(*) AS n FROM {name}").fetchone()["n"]
             lines.append(f"vulngraph_{name} {count}")

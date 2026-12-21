@@ -162,6 +162,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
     before = time.monotonic()
     if candidates and (adaptive or mode == "reranked"):
         reranked = rerank(query, candidates, docs)
+        rerank_ms = round(1000 * (time.monotonic() - before))
         low, high = min(reranked.values()), max(reranked.values())
         if high > low:
             scores = {
@@ -178,7 +179,6 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
                 + 0.05 * (item["source"] in trusted)
                 + 0.05 * (item["status"] == "Evidence-supported")
             ) / 1.1
-    elapsed = time.monotonic()
     context = []
     hits = []
     remaining = limit
@@ -272,7 +272,7 @@ def search(sid, query, mode, items, kind, *, model=chat, limit=budget, encoder=e
         generation=generation,
         reranker=("cross-encoder" if cross else "term coverage") if reranked else None,
         retrieval_ms=round(1000 * (before - t)),
-        rerank_ms=round(1000 * (elapsed - before)),
+        rerank_ms=rerank_ms if reranked else None,
         token_usage=usage,
         inference_ms=(
             round(1000 * (time.monotonic() - inference_started))
