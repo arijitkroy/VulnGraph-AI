@@ -128,6 +128,37 @@ details {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+.composer,
+.preferences {
+  display: block;
+}
+.composer textarea {
+  flex-basis: 100%;
+  resize: vertical;
+}
+.composer label,
+.preferences label {
+  min-width: 0;
+  max-width: 100%;
+}
+.composer select,
+.preferences select,
+.preferences input:not([type="checkbox"]) {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+}
+.turn {
+  border-left: 3px solid var(--mint);
+}
+.turn summary {
+  overflow-wrap: anywhere;
+}
+.preferences .wide {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+}
 .charts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));

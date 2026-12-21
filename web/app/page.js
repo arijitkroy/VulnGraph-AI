@@ -1,4 +1,6 @@
 "use client";
+import Assistant from "./assistant";
+import Settings from "./settings";
 import Reports from "./reports";
 import Findings from "./findings";
 import dynamic from "next/dynamic";
@@ -131,6 +133,7 @@ export default function Console() {
     body,
     method = body === undefined ? "GET" : "POST",
     binary = false,
+    signal,
   ) {
     const headers = { "X-Console": "1", Authorization: "Bearer " + token };
     if (body !== undefined && !(body instanceof File)) {
@@ -142,12 +145,14 @@ export default function Console() {
       headers,
       body,
       cache: "no-store",
+      signal,
     });
     if (!res.ok) {
       if (res.status === 401 && token) reset();
       const data = await res.json().catch(() => ({}));
       throw Error(data.detail || "Request failed " + res.status);
     }
+    if (signal) return res;
     return binary ? res.blob() : res.json();
   }
   async function run(fn) {
@@ -411,7 +416,7 @@ export default function Console() {
       <main>
         <header>
           <span id="crumb">
-            {cfg?.role} / {cfg?.stack}
+            {cfg?.workspace} / {cfg?.role} / {cfg?.stack}
           </span>
           {data && (
             <select
@@ -454,9 +459,10 @@ export default function Console() {
               path={data ? path : null}
             />
           ) : page === "Settings" ? (
-            <section>
-              <Dump value={cfg} />
-            </section>
+            <Settings
+              key={cfg.version}
+              {...{ cfg, admin, api, run, busy, message }}
+            />
           ) : page === "Repositories" || (!data && page === "Overview") ? (
             <>
               {admin && (
@@ -782,85 +788,19 @@ export default function Console() {
                 </>
               )}
               {page === "Assistant" && (
-                <>
-                  <section>
-                    <h2>
-                      {cfg.chat
-                        ? "Local summaries · unverified"
-                        : "Evidence retrieval"}
-                    </h2>
-                    <form onSubmit={submit((f) => api(path + "/search", f))}>
-                      <input
-                        name="query"
-                        required
-                        maxLength={400}
-                        placeholder="Search imported evidence"
-                      />
-                      <select name="kind" aria-label="Evidence type">
-                        <option>all</option>
-                        <option>finding</option>
-                        <option>knowledge</option>
-                      </select>
-                      <select
-                        name="mode"
-                        aria-label="Retrieval mode"
-                        defaultValue={
-                          cfg.stack === "postgres" ? "adaptive" : "sparse"
-                        }
-                      >
-                        {cfg.modes.map((m) => (
-                          <option key={m}>{m}</option>
-                        ))}
-                      </select>
-                      <button className="primary" disabled={busy}>
-                        Search
-                      </button>
-                    </form>
-                  </section>
-                  <div className="row">
-                    <button
-                      onClick={() =>
-                        save(new Blob([JSON.stringify(history)]), "traces.json")
-                      }
-                    >
-                      Export traces
-                    </button>
-                    {admin && cfg.stack === "postgres" && (
-                      <button
-                        disabled={busy}
-                        onClick={() => run(() => api(path + "/index", {}))}
-                      >
-                        Reindex snapshot
-                      </button>
-                    )}
-                  </div>
-                  {history.map((t) => (
-                    <section key={t.id}>
-                      <h2>{t.query}</h2>
-                      <p>
-                        {t.mode} · {t.ms} ms · {t.hits.length} records
-                      </p>
-                      {t.inconclusive
-                        ? "Inconclusive · " + t.inconclusive
-                        : t.answer?.summary ||
-                          (!t.hits.length
-                            ? "Inconclusive"
-                            : "Retrieved evidence")}
-                      {t.answer && (
-                        <p>References {t.answer.citations.join(", ")}</p>
-                      )}
-                      <ol>
-                        {t.context.map((c, i) => (
-                          <li key={i}>{c}</li>
-                        ))}
-                      </ol>
-                      <details>
-                        <summary>Retrieval trace</summary>
-                        <Dump value={t} />
-                      </details>
-                    </section>
-                  ))}
-                </>
+                <Assistant
+                  {...{
+                    cfg,
+                    api,
+                    findings,
+                    path,
+                    history,
+                    save,
+                    run,
+                    admin,
+                    busy,
+                  }}
+                />
               )}
               {page === "Reports" && (
                 <Reports
