@@ -42,7 +42,11 @@ All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. P
 
 | Route | Operation |
 |---|---|
-| /settings | GET role and model configuration |
+| /settings | GET effective configuration or PUT the complete policy and version as admin |
+| /sessions/revoke | POST to revoke all other sessions as admin |
+| /snapshots/{id}/conversations | GET role history or POST a new [assistant conversation](ASSISTANT.md) |
+| /snapshots/{id}/conversations/{cid} | GET recent turns, PATCH title or DELETE the thread |
+| /snapshots/{id}/conversations/{cid}/turns | POST for streaming NDJSON evidence and cited statements |
 | /git | POST repository and optional ref for GitHub acquisition |
 | /snapshots/{id}/chunks | GET filtered structural metadata |
 | /snapshots/{id}/symbols | POST distributed navigation query |

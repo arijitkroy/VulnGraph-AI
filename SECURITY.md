@@ -2,7 +2,9 @@
 
 Use only on a trusted local machine with authorized, sanitized inputs. Do not expose the service through a public listener or proxy. There is no TLS or multi-tenant isolation. Each role corresponds to one account. Admin manages snapshots and imports. Reviewers can also append decisions. All roles can search, read and export the entire workspace. Review attribution identifies roles only.
 
-Argon2id hashes generated per the README stay outside version control. Protect .env, process configuration, backups and exports. Bearer tokens live in page memory and expire after one hour. Restart to revoke all sessions. Login attempts are capped globally at eight per minute. Other endpoints lack general rate limiting.
+Argon2id hashes generated per the README stay outside version control. Protect .env, process configuration, backups and exports. Bearer tokens live in page memory and expire after 5–60 minutes, defaulting to one hour. Restart to revoke all sessions. Login attempts are capped globally at eight per minute. Other endpoints lack general rate limiting.
+
+Every user of the same role can read, rename, export and delete its conversations. Avoid secrets in questions and titles. Prior questions and evidence can be sent to the configured local model and persisted in traces. A citation check cannot establish factual support. Review [assistant retention and access boundaries](ASSISTANT.md) before enabling chat.
 
 The parser reads archive entries in memory without extraction or executing repository scripts. It runs in a separate process with a 45-second timeout. Linux limits parser address space to 512 MiB and CPU time to 30 seconds. The process shares filesystem privileges with the API. This is insufficient isolation for hostile uploads.
 

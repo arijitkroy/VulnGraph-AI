@@ -4,7 +4,7 @@
 
 | Area | Implemented | Limitations |
 |---|---|---|
-| Dashboard | Next.js static export, Recharts drill-downs, repository switching, synchronization status, job activity and on-demand service connectivity | No Monaco, light theme or live configuration editing |
+| Dashboard | Next.js static export, Recharts drill-downs, repository switching, synchronization status, job activity and on-demand service connectivity | No Monaco or light theme |
 | Graph | Cytoscape search, relationship filters, text connections, bounded neighborhood traversal, inventory, syntactic calls, findings and advisory links | Browser projection, no runtime resolution or impact inference |
 | Metadata | PostgreSQL 17, Psycopg 3.2.9 connection pools, ordered SQL migrations, SQLite fallback | No automatic data transfer, SQLAlchemy or Alembic |
 | Jobs | Celery 5.7.0, Redis 7.4 broker, PostgreSQL job generations, cancellation, limited retry, scheduler, SSE, counters and request timing | Latest job per snapshot, no full job archive, reports and queries synchronous |
@@ -16,7 +16,9 @@
 | Knowledge | Operator-supplied reference documents, Qdrant 1.15.4 sparse and optional dense vectors, Neo4j 5.26 literal file and reference relationships | No source-level impact analysis |
 | Advisory catalog | Scheduled GitHub, NVD, KEV, OSV watchlist, CWE directory and ASVS 5.0.0 updates. Search, offline import, source metadata, history and snapshot copies | Opt-in, bounded modification windows. CWE links only. No full OSV mirror, live OWASP Top 10, CERT or framework-specific connectors |
 | Dependency review | Local lock and declaration matching, selected npm, Python and OSV comparisons, patch references, KEV links, npm relationship metadata, export | Published associations only, limited ecosystem semantics and no installation or exploitability verification |
-| Retrieval | Seven modes over imported records, rank fusion, two-hop graph lookup, optional BGE inference, bounded adaptive correction, structured Ollama summaries, citation checks and JSON traces | No general contradiction detection, token streaming, multi-turn reasoning, arbitrary inference providers or independent validation of statements |
+| Retrieval | Seven modes over imported records, rank fusion, two-hop graph lookup, optional BGE inference, bounded adaptive correction, structured Ollama summaries, citation checks and JSON traces | No general contradiction detection or independent validation of statements |
+| [Assistant](ASSISTANT.md) | Streaming evidence and cited statements, role history, finding threads, prior questions, local source previews, graph links and context inspection | Statement-level streaming, bounded history, no arbitrary provider endpoints or full repository reasoning |
+| Settings | Versioned workspace policy, local model defaults, retrieval controls, session revocation, import and context limits | Single API process, provider infrastructure and credentials remain deployment-managed |
 | Access | Argon2id, memory-only session tokens, admin, reviewer and viewer accounts | Single local workspace, role-level audit identity, no individual account provisioning, tenant isolation or TLS |
 | Reporting | Filtered assessment preview, executive summaries, evidence locations, JSON, Markdown, HTML, PDF, SARIF and CycloneDX, retained report history | Synchronous generation, no schema certification or source excerpts |
 
@@ -48,6 +50,10 @@ Recommended owner checks, not executed here
 2. Compare graph paths, syntactic calls and manifest relationships against the original revision. Check keyboard navigation through the text connections and narrow-screen layout.
 3. Compare filtered previews and exports. Save an assessment, change a review and compare the retained digest with the original download of that saved copy. Check role restrictions, retention and snapshot deletion in an isolated workspace.
 4. Compare service replies with deployment status and job timestamps. Record observed limitations separately from the configured retrieval modes.
+
+## Assistant and settings milestone
+
+Python compilation, Black checks, Next.js production compilation and static export, and base, BGE and GPU Compose configuration checks completed. No tests, live model requests, migrations, browser evaluations or benchmarks were performed. See [owner checks](ASSISTANT.md#api-and-independent-checks).
 
 ## Independent evaluation guide
 
