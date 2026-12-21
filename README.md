@@ -74,6 +74,8 @@ The database indicator and recent jobs provide separate signals. Check service c
 
 Graph builds a local Cytoscape view from the selected inventory, imported records and advisory review. Search by name or path, select a node type and relationship, then recenter on a neighbor or expand up to four hops in either direction. Arrows show recorded direction. The search picker shows the first 100 matches. Projection stops at 50,000 nodes or 80,000 edges. Each view displays up to 80 nodes and 160 edges. The browser graph is separate from Neo4j retrieval. See [parser coverage](INGESTION.md).
 
+See [research controls and trace exports](RESEARCH.md) for retrieval experiments and private JSON or CSV downloads.
+
 See [background jobs and monitoring](OPERATIONS.md) for resource profiles, queue controls, readiness and operator exports.
 
 ### Report retention

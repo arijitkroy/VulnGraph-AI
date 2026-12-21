@@ -12,6 +12,8 @@ Use the Next.js console for conversation management. Choose a completed snapshot
 
 The last four selections use direct records. Only Search evidence uses the ranking controls. Choose Evidence only to omit generation. The console can display a matching UTF-8 source file's reported lines after a browser-side digest check. Local snippets are excluded from model prompts, history and exports. Finding citations can open the corresponding graph node. Enclosing declarations describe indexed spans and provide no runtime impact evidence.
 
+See [research controls and trace exports](RESEARCH.md) for isolated turns, stage selection and actor-scoped metadata downloads.
+
 ## Local generation and history
 
 Set CHAT_MODEL to a locally installed Ollama model. CHAT_MODELS optionally adds a comma-separated list of model names to the selector. Use only offline models and disable cloud forwarding. The console does not download weights. Restart the API after changing deployment variables. The default can be updated in Settings. Selecting Evidence only as a default still allows a user to choose a listed model. Remove both deployment variables and restart to disable generation.
