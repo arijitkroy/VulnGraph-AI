@@ -1,7 +1,45 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { bands } from "./findings";
 
-export default function Reports({ path, api, run, busy, save, role, archive }) {
+export default function Reports({
+  path,
+  api,
+  run,
+  busy,
+  save,
+  role,
+  archive,
+  distributed,
+}) {
+  const [jobs, update] = useState([]),
+    [saved, history] = useState(null),
+    [error, warn] = useState("");
+  useEffect(() => {
+    if (!distributed || busy) return;
+    let stopped = false,
+      timer;
+    async function poll() {
+      try {
+        const rows = await api(path + "/report-jobs");
+        if (stopped) return;
+        update(rows);
+        const data = await api(path + "/reports");
+        if (stopped) return;
+        history(data);
+        warn("");
+        if (rows.some((j) => ["QUEUED", "RUNNING", "SENT"].includes(j.state)))
+          timer = setTimeout(poll, 3000);
+      } catch (e) {
+        if (!stopped) warn(e.message);
+      }
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [path, busy, distributed, archive]);
+  const copies = saved ?? archive;
   const [scope, S] = useState("all"),
     [priority, P] = useState("all"),
     [format, F] = useState("pdf"),
@@ -72,8 +110,14 @@ export default function Reports({ path, api, run, busy, save, role, archive }) {
             Download
           </button>
           {role !== "viewer" && (
-            <button onClick={() => run(() => api(url(format), {}))}>
-              Save to history
+            <button
+              onClick={() =>
+                run(() =>
+                  api(url(format) + (distributed ? "&queued=true" : ""), {}),
+                )
+              }
+            >
+              {distributed ? "Queue saved report" : "Save to history"}
             </button>
           )}
         </fieldset>
@@ -83,6 +127,39 @@ export default function Reports({ path, api, run, busy, save, role, archive }) {
           components. Downloads regenerate from current records.
         </p>
       </section>
+      {error && <p role="alert">{error}</p>}
+      {distributed && jobs.length > 0 && (
+        <section>
+          <h2>Report jobs</h2>
+          <p>
+            Reports use evidence available when the worker processes the
+            request.
+          </p>
+          {jobs.slice(0, 10).map((j) => (
+            <div key={j.id} className="row">
+              <b>
+                #{j.id} · {j.format.toUpperCase()}
+              </b>
+              {j.scope} / {j.priority} · {j.state} · {j.stage} · {j.attempts}{" "}
+              attempts {j.duration_ms != null && " · " + j.duration_ms + " ms"}{" "}
+              {j.error}
+              {j.report_id && " · saved #" + j.report_id}
+              {["QUEUED", "SENT", "RUNNING"].includes(j.state) && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run(() =>
+                      api(path + "/report-jobs/" + j.id + "/cancel", {}),
+                    )
+                  }
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
       {preview && (
         <section>
           <h2>Preview · {new Date(preview.generated).toLocaleString()}</h2>
@@ -104,10 +181,11 @@ export default function Reports({ path, api, run, busy, save, role, archive }) {
       <section>
         <h2>Saved reports</h2>
         <p>
-          Last 10 per snapshot · 16 MiB each · visible to all workspace roles
+          Last 10 per snapshot · 16 MiB each · visible to accounts with
+          repository access
         </p>
-        {!archive.length && <p>No saved reports for this snapshot.</p>}
-        {archive.map((r) => (
+        {!copies.length && <p>No saved reports for this snapshot.</p>}
+        {copies.map((r) => (
           <details key={r.id}>
             <summary>
               #{r.id} · {r.format.toUpperCase()} ·{" "}

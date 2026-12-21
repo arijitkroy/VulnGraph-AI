@@ -930,6 +930,7 @@ export default function Console() {
               )}
               {page === "Reports" && (
                 <Reports
+                  distributed={cfg.stack === "postgres"}
                   {...{ api, run, busy, path, save }}
                   role={cfg.role}
                   archive={model.archive || []}

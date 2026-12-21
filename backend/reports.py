@@ -1,3 +1,8 @@
+from .store import database, distributed
+from .scope import workspace
+from .dependencies import review as package_review
+import hashlib
+from fastapi import HTTPException
 import json, html, io, textwrap
 from collections import Counter
 from datetime import datetime, timezone
@@ -296,3 +301,67 @@ def export(row, fmt):
         media_type="application/octet-stream",
         headers={"Content-Disposition": f'attachment; filename="assessment.{fmt}"'},
     )
+
+
+def render(row, fmt, scope, priority, progress=None):
+    row["selection"] = {"scope": scope, "priority": priority}
+    row["records"] = [
+        item
+        for item in row["records"]
+        if item["kind"] != "finding"
+        or (priority == "all" or item["priority"] == priority)
+        and (
+            scope == "all"
+            or scope == "active"
+            and item["active"]
+            or scope == "supported"
+            and item["status"] == "Evidence-supported"
+        )
+    ]
+    if fmt not in ("cdx", "sarif"):
+        if progress:
+            progress("DEPENDENCIES")
+        with database() as db:
+            row["dependency_review"] = package_review(db, row["inventory"])
+    if progress:
+        progress("RENDERING")
+    return export(row, fmt)
+
+
+def archive(db, sid, row, actor, result, fmt, scope, priority):
+    payload = result.body
+    if len(payload) > 16 * 1024 * 1024:
+        raise HTTPException(
+            413,
+            "Report exceeds 16 MiB archive limit. Download directly or narrow filters.",
+        )
+    current = db.execute(
+        "SELECT digest,state FROM snapshots WHERE id=? AND owner=?"
+        + (" FOR UPDATE" if distributed else ""),
+        (sid, workspace.get()),
+    ).fetchone()
+    if (
+        not current
+        or current["state"] != "COMPLETED"
+        or current["digest"] != row["digest"]
+    ):
+        raise HTTPException(409, "Snapshot changed")
+    rid = db.execute(
+        "INSERT INTO report_archive(snapshot,created,actor,format,scope,priority,size,digest,payload) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
+        (
+            sid,
+            datetime.now(timezone.utc).isoformat(),
+            actor,
+            fmt,
+            scope,
+            priority,
+            len(payload),
+            hashlib.sha256(payload).hexdigest(),
+            payload,
+        ),
+    ).fetchone()["id"]
+    db.execute(
+        "DELETE FROM report_archive WHERE snapshot=? AND id NOT IN (SELECT id FROM report_archive WHERE snapshot=? ORDER BY id DESC LIMIT 10)",
+        (sid, sid),
+    )
+    return rid

@@ -6,7 +6,7 @@ from .store import database
 from .scope import workspace
 from .inventory import ingest
 from .evidence import records
-from . import indexes, navigation
+from . import indexes, navigation, exports
 from .resources import dispatch_limit, job_limit
 import json
 
@@ -77,6 +77,17 @@ def dispatch_workspace(owner):
         ).fetchall()
     for row in rows:
         process.delay(row["snapshot"], row["generation"], owner)
+    for row in exports.ready():
+        report_task.delay(row["id"], owner)
+
+
+@app.task
+def report_task(jid, owner):
+    token = workspace.set(owner)
+    try:
+        exports.process(jid)
+    finally:
+        workspace.reset(token)
 
 
 @app.task

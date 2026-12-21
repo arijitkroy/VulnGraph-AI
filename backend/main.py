@@ -31,7 +31,7 @@ hashes = " ".join(
 )
 from .inventory import ingest, digest, clean
 from .evidence import records, save, search, embed
-from .reports import export
+from .reports import render, archive
 from .sources import GitSource, acquire
 from .advisories import router as advisory_routes
 from .dependencies import review as package_review
@@ -998,6 +998,7 @@ def report(
     sid: int,
     request: Request,
     fmt: Literal["json", "html", "md", "pdf", "sarif", "cdx", "preview"],
+    queued: bool = False,
     scope: Literal["all", "active", "supported"] = "all",
     priority: Literal[
         "Critical", "High", "Medium", "Low", "Informational", "all"
@@ -1008,68 +1009,51 @@ def report(
         require(request, ("admin", "reviewer"))
         if fmt == "preview":
             raise HTTPException(422, "Previews cannot be saved")
+    if queued:
+        if not distributed or not persist:
+            raise HTTPException(409, "Use POST with PostgreSQL for background exports")
+        from .exports import submit
+
+        return {"job": submit(sid, request.state.username, fmt, scope, priority)}
     row = detail(sid)
-    row["selection"] = {"scope": scope, "priority": priority}
-    row["records"] = [
-        item
-        for item in row["records"]
-        if item["kind"] != "finding"
-        or (priority == "all" or item["priority"] == priority)
-        and (
-            scope == "all"
-            or scope == "active"
-            and item["active"]
-            or scope == "supported"
-            and item["status"] == "Evidence-supported"
-        )
-    ]
-    if fmt not in ("cdx", "sarif"):
-        with database() as db:
-            row["dependency_review"] = package_review(db, row["inventory"])
-    result = export(row, fmt)
+    result = render(row, fmt, scope, priority)
     if not persist:
         return result
-    from datetime import datetime, timezone
-
-    payload = result.body
-    if len(payload) > 16 * 1024 * 1024:
-        raise HTTPException(
-            413,
-            "Report exceeds 16 MiB archive limit. Download directly or narrow filters.",
-        )
     with database() as db:
         if not distributed:
             db.execute("BEGIN IMMEDIATE")
-        current = db.execute(
-            "SELECT digest,state FROM snapshots WHERE id=? AND owner=?"
-            + (" FOR UPDATE" if distributed else ""),
-            (sid, workspace.get()),
-        ).fetchone()
-        if (
-            not current
-            or current["state"] != "COMPLETED"
-            or current["digest"] != row["digest"]
-        ):
-            raise HTTPException(409, "Snapshot changed")
-        rid = db.execute(
-            "INSERT INTO report_archive(snapshot,created,actor,format,scope,priority,size,digest,payload) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
-            (
-                sid,
-                datetime.now(timezone.utc).isoformat(),
-                request.state.username,
-                fmt,
-                scope,
-                priority,
-                len(payload),
-                hashlib.sha256(payload).hexdigest(),
-                payload,
-            ),
-        ).fetchone()["id"]
-        db.execute(
-            "DELETE FROM report_archive WHERE snapshot=? AND id NOT IN (SELECT id FROM report_archive WHERE snapshot=? ORDER BY id DESC LIMIT 10)",
-            (sid, sid),
+        rid = archive(
+            db, sid, row, request.state.username, result, fmt, scope, priority
         )
     return {"id": rid}
+
+
+@app.get(route + "/report-jobs")
+def report_jobs(sid: int):
+    if not distributed:
+        return []
+    with database() as db:
+        return [
+            dict(row)
+            for row in db.execute(
+                "SELECT * FROM report_jobs WHERE snapshot=? ORDER BY id DESC LIMIT 50",
+                (sid,),
+            )
+        ]
+
+
+@app.post(route + "/report-jobs/{jid}/cancel")
+def cancel_report(sid: int, jid: int, request: Request):
+    require(request, ("admin", "reviewer"))
+    if not distributed:
+        raise HTTPException(409, "Distributed profile required")
+    with database() as db:
+        if not db.execute(
+            "UPDATE report_jobs SET state='CANCELLED',updated=now() WHERE id=? AND snapshot=? AND state IN ('RUNNING','SENT','QUEUED')",
+            (jid, sid),
+        ).rowcount:
+            raise HTTPException(409, "Report job already ended")
+    return {"state": "CANCELLED"}
 
 
 app.mount("/", StaticFiles(directory=webroot, html=True))

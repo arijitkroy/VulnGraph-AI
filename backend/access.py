@@ -314,6 +314,11 @@ def router(sessions, lock):
                     ).rowcount:
                         raise HTTPException(409, "Account changed")
                     action = "account.update"
+                    if distributed:
+                        db.execute(
+                            "UPDATE report_jobs SET state='CANCELLED',updated=now() WHERE actor=? AND state IN ('QUEUED','SENT','RUNNING')",
+                            (name,),
+                        )
                     if new_hash:
                         audit(db, p, "password.reset", name, 200)
                 audit(db, p, action, name, 200)

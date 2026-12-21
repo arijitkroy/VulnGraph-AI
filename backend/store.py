@@ -39,7 +39,7 @@ def initialize(migrate=False):
                 ):
                     raise RuntimeError("Expected restricted API database login")
                 if not db.execute(
-                    "SELECT 1 FROM schema_versions WHERE name='012.sql'"
+                    "SELECT 1 FROM schema_versions WHERE name='013.sql'"
                 ).fetchone():
                     raise RuntimeError(
                         "Run PostgreSQL migrations before starting the API"
