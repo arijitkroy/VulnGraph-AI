@@ -63,11 +63,13 @@ async def read(client, url, headers, limit, redirect=False):
         return bytes(result)
 
 
-async def acquire(source, known_commit):
+async def acquire(source, known_commit, use_credentials=False):
     repo = source.repository
     headers = {"Accept": "application/vnd.github+json"}
-    if repo == os.getenv("GITHUB_REPOSITORY", "").lower() and os.getenv(
-        "GITHUB_READ_TOKEN"
+    if (
+        use_credentials
+        and repo == os.getenv("GITHUB_REPOSITORY", "").lower()
+        and os.getenv("GITHUB_READ_TOKEN")
     ):
         headers["Authorization"] = "Bearer " + os.environ["GITHUB_READ_TOKEN"]
     base = f"https://api.github.com/repos/{repo}"

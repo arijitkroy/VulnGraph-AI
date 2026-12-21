@@ -9,6 +9,9 @@ Source = Literal["kev", "github", "nvd", "osv", "cwe", "asvs"]
 
 
 def admin(request):
+    from .access import operator
+
+    operator()
     if request.state.actor != "admin":
         raise HTTPException(403, "Administrator required")
 

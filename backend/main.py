@@ -1,9 +1,7 @@
 import json, os, secrets, time, sqlite3, threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
-from argon2 import PasswordHasher
-from argon2.exceptions import VerificationError
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -39,7 +37,7 @@ from .advisories import router as advisory_routes
 from .dependencies import review as package_review
 from .risk import Context, score, CUTS
 from .findings import annotate, compare_findings
-from . import preferences, conversations
+from . import preferences, conversations, access
 from .scope import workspace, principal, Principal
 
 roles = {k: os.getenv(k.upper() + "_HASH") for k in ("admin", "reviewer", "viewer")}
@@ -48,6 +46,7 @@ if not roles["admin"]:
 initialize()
 policy, policy_version = preferences.load()
 app = FastAPI(
+    dependencies=[Depends(access.authorize)],
     title="VulnGraph AI",
     openapi_url="/api/v1/openapi.json",
     docs_url=None,
@@ -57,17 +56,20 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 app.include_router(advisory_routes)
 base = "/api/v1"
 sessions = {}
-attempts = []
 pool = ThreadPoolExecutor(1)
 slots = threading.BoundedSemaphore(3)
 inference = threading.Lock()
 auth_lock = threading.Lock()
+app.include_router(access.router(sessions, auth_lock))
 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
     path = request.url.path
     if request.method not in ("GET", "HEAD"):
+        origin = request.headers.get("origin")
+        if origin and origin != str(request.base_url).rstrip("/"):
+            return Response(status_code=403)
         if request.headers.get("x-console") != "1":
             return Response(status_code=403)
         length = request.headers.get("content-length", "")
@@ -78,20 +80,42 @@ async def guard(request: Request, call_next):
         ):
             return Response(status_code=413)
     if path.startswith(base) and path not in (base + "/login", base + "/health"):
-        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        header = request.headers.get("authorization", "")
+        if not header.startswith("Bearer "):
+            return Response(status_code=401)
+        token = header[7:]
         actor, expiry = sessions.get(token, (None, 0))
         if time.monotonic() > expiry:
             return Response(status_code=401)
-        request.state.actor = actor
-        workspace.set("local")
+        if not access.allowed(("api", actor.workspace, actor.username), 300):
+            return Response(status_code=429, headers={"Retry-After": "60"})
+        workspace.set(actor.workspace)
+        principal.set(actor)
+        request.state.actor = actor.role
+        request.state.username = actor.username
         request.state.token = token
     started = time.monotonic()
     response = await call_next(request)
     if path.startswith(base):
+        template = getattr(request.scope.get("route"), "path", "unknown")
+        if hasattr(request.state, "username") and (
+            request.method not in ("GET", "HEAD")
+            or response.status_code >= 400
+            or "/report/" in template
+            or template.endswith("/reports/{rid}")
+        ):
+            target = request.scope.get("path_params", {}).get("sid", "")
+            await asyncio.to_thread(
+                access.record_request,
+                principal.get(),
+                request.method + " " + template,
+                target if str(target).isdigit() else "",
+                response.status_code,
+            )
         print(
             json.dumps(
                 {
-                    "route": getattr(request.scope.get("route"), "path", "unknown"),
+                    "route": template,
                     "method": request.method,
                     "status": response.status_code,
                     "ms": round((time.monotonic() - started) * 1000, 2),
@@ -104,6 +128,9 @@ async def guard(request: Request, call_next):
         {
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
             "Content-Security-Policy": f"default-src 'self'; script-src 'self' {hashes}; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
         }
     )
@@ -122,39 +149,38 @@ async def failure(request, error):
     return Response('{"detail":"Operation failed"}', 500, media_type="application/json")
 
 
-class Login(BaseModel):
-    role: Literal["admin", "reviewer", "viewer"]
-    password: str = Field(max_length=256)
-
-
 @app.post(base + "/login")
-def login(data: Login):
+def login(data: access.Login):
     with auth_lock:
-        return authenticate(data)
-
-
-def authenticate(data):
-    now = time.monotonic()
-    for key, (_, expiry) in list(sessions.items()):
-        if expiry <= now:
-            sessions.pop(key, None)
-    attempts[:] = [t for t in attempts if now - t < 60]
-    if len(attempts) >= 8:
-        raise HTTPException(429, "Wait one minute")
-    attempts.append(now)
-    try:
-        if (
-            not roles[data.role]
-            or (data.role == "viewer" and not policy.allow_viewer)
-            or (data.role == "reviewer" and not policy.allow_reviewer)
+        now = time.monotonic()
+        for token, (_, expiry) in list(sessions.items()):
+            if expiry <= now:
+                sessions.pop(token, None)
+        name = data.username or data.role or "unknown"
+        if not access.allowed(("login",), 60) or not access.allowed(
+            ("login", data.workspace, name), 8
         ):
-            raise HTTPException(401, "Login failed")
-        PasswordHasher().verify(roles[data.role], data.password)
-    except VerificationError:
-        raise HTTPException(401, "Login failed")
-    token = secrets.token_urlsafe(32)
-    sessions[token] = (data.role, now + policy.session_minutes * 60)
-    return {"token": token}
+            raise HTTPException(429, "Wait one minute")
+        try:
+            user = access.identify(data, roles, policy)
+        except HTTPException:
+            with database() as db:
+                if db.execute(
+                    "SELECT 1 FROM workspaces WHERE slug=?", (data.workspace,)
+                ).fetchone():
+                    access.audit(
+                        db,
+                        Principal(data.workspace, "anonymous", "viewer"),
+                        "login.denied",
+                        "",
+                        401,
+                    )
+            raise
+        with database() as db:
+            access.audit(db, user, "login", "", 200)
+        token = secrets.token_urlsafe(32)
+        sessions[token] = (user, time.monotonic() + policy.session_minutes * 60)
+        return {"token": token}
 
 
 @app.post(base + "/logout")
@@ -176,7 +202,10 @@ def settings(request: Request):
         role=request.state.actor,
         embedding=embed,
         chat=policy.model,
-        workspace=policy.label,
+        workspace=workspace.get(),
+        username=request.state.username,
+        operator=principal.get().operator,
+        named=request.state.username not in access.reserved,
         policy=policy.model_dump(),
         version=policy_version,
         models=preferences.models,
@@ -187,7 +216,7 @@ def settings(request: Request):
             else "Ollama" if embed else "disabled"
         ),
         configured_roles=(
-            [k for k, v in roles.items() if v] if request.state.actor == "admin" else []
+            [k for k, v in roles.items() if v] if principal.get().operator else []
         ),
         risk_thresholds=CUTS,
         stack="postgres" if distributed else "sqlite",
@@ -201,7 +230,7 @@ def settings(request: Request):
 @app.put(base + "/settings")
 def change_settings(data: preferences.Update, request: Request):
     global policy, policy_version
-    require(request)
+    access.operator()
     if (
         data.mode not in data.available_modes()
         or (data.model and data.model not in preferences.models)
@@ -218,8 +247,8 @@ def change_settings(data: preferences.Update, request: Request):
                 raise HTTPException(409, "Settings changed. Reload before saving.")
         policy, policy_version = updated, data.version + 1
         for token, (actor, expiry) in list(sessions.items()):
-            if (actor == "viewer" and not updated.allow_viewer) or (
-                actor == "reviewer" and not updated.allow_reviewer
+            if (actor.role == "viewer" and not updated.allow_viewer) or (
+                actor.role == "reviewer" and not updated.allow_reviewer
             ):
                 sessions.pop(token, None)
             else:
@@ -232,7 +261,7 @@ def change_settings(data: preferences.Update, request: Request):
 
 @app.post(base + "/sessions/revoke")
 def revoke_sessions(request: Request):
-    require(request)
+    access.operator()
     with auth_lock:
         for token in list(sessions):
             if token != request.state.token:
@@ -284,8 +313,9 @@ def require(request, allowed=("admin",)):
 
 
 def snapshot(db, sid):
+    condition, args = principal.get().visible()
     row = db.execute(
-        "SELECT * FROM snapshots WHERE id=? AND owner='local'", (sid,)
+        "SELECT * FROM snapshots s WHERE s.id=? AND " + condition, [sid, *args]
     ).fetchone()
     if not row:
         raise HTTPException(404, "Snapshot missing")
@@ -296,13 +326,15 @@ def snapshot(db, sid):
 
 @app.get(base + "/snapshots")
 def listing():
+    condition, args = principal.get().visible()
     with database() as db:
         return [
             dict(r)
             for r in db.execute(
                 "SELECT id,name,revision,created,state,digest,origin,"
                 "(SELECT COUNT(*) FROM records r WHERE r.snapshot=s.id AND r.kind='finding') AS finding_count "
-                "FROM snapshots s WHERE owner='local' ORDER BY id DESC"
+                "FROM snapshots s WHERE " + condition + " ORDER BY id DESC",
+                args,
             )
         ]
 
@@ -322,8 +354,8 @@ git_lock = asyncio.Lock()
 def known_commit(repository, commit):
     with database() as db:
         row = db.execute(
-            "SELECT id,state FROM snapshots WHERE owner='local' AND name=? AND revision=? AND origin IS NOT NULL",
-            (repository, commit),
+            "SELECT id,state FROM snapshots WHERE owner=? AND name=? AND revision=? AND origin IS NOT NULL",
+            (workspace.get(), repository, commit),
         ).fetchone()
         if row and row["state"] not in ("COMPLETED", "QUEUED", "PARSING"):
             raise HTTPException(
@@ -338,7 +370,9 @@ async def import_git(source: GitSource, request: Request):
     if git_lock.locked():
         raise HTTPException(429, "Git download in progress")
     async with git_lock:
-        commit, raw, existing = await acquire(source, known_commit)
+        commit, raw, existing = await acquire(
+            source, known_commit, principal.get().operator
+        )
         if existing is not None:
             return {"id": existing, "unchanged": True}
         return queue_snapshot(source.repository, commit, raw, source.model_dump_json())
@@ -359,8 +393,8 @@ def queue_snapshot(name, revision, raw, origin=None):
                 ):
                     raise HTTPException(429, "Upload queue full")
                 sid = db.execute(
-                    "INSERT INTO snapshots(owner,name,revision,digest,origin) VALUES('local',?,?,?,?) RETURNING id",
-                    (name, revision, digest(raw), origin),
+                    "INSERT INTO snapshots(owner,name,revision,digest,origin) VALUES(?,?,?,?,?) RETURNING id",
+                    (workspace.get(), name, revision, digest(raw), origin),
                 ).fetchone()["id"]
                 enqueue(db, sid, "parse", raw)
             return {"id": sid}
@@ -371,8 +405,8 @@ def queue_snapshot(name, revision, raw, origin=None):
     try:
         with database() as db:
             sid = db.execute(
-                "INSERT INTO snapshots(owner,name,revision,digest,origin) VALUES('local',?,?,?,?)",
-                (name, revision, digest(raw), origin),
+                "INSERT INTO snapshots(owner,name,revision,digest,origin) VALUES(?,?,?,?,?)",
+                (workspace.get(), name, revision, digest(raw), origin),
             ).lastrowid
         pool.submit(ingest, sid, raw).add_done_callback(lambda _: slots.release())
     except Exception as e:
@@ -544,7 +578,9 @@ def delete(sid: int, request: Request):
     require(request)
     with database() as db:
         if (
-            db.execute("DELETE FROM snapshots WHERE id=?", (sid,)).rowcount
+            db.execute(
+                "DELETE FROM snapshots WHERE id=? AND owner=?", (sid, workspace.get())
+            ).rowcount
             and distributed
         ):
             enqueue(db, sid, "purge")
@@ -641,22 +677,34 @@ def review(sid: int, key: str, data: Review, request: Request):
         risk = score(item, context)
         result = db.execute(
             "INSERT INTO reviews(snapshot,key,actor,status,note,assessment) VALUES(?,?,?,?,?,?) RETURNING id",
-            (sid, key, request.state.actor, data.status, note, json.dumps(risk)),
+            (sid, key, request.state.username, data.status, note, json.dumps(risk)),
         ).fetchone()
         return {"id": result["id"], "risk": risk}
 
 
 @app.get(base + "/jobs")
 def jobs():
+    user = principal.get()
+    condition, args = user.visible()
     with database() as db:
         if distributed:
+            if user.role == "admin":
+                condition, args = "j.workspace=?", [user.workspace]
+            else:
+                condition = "j.workspace=s.owner AND " + condition
             return db.execute(
-                "SELECT snapshot,action,state,attempts,updated,error,duration_ms FROM jobs ORDER BY updated DESC LIMIT 100"
+                "SELECT j.snapshot,j.action,j.state,j.attempts,j.updated,j.error,j.duration_ms FROM jobs j LEFT JOIN snapshots s ON s.id=j.snapshot WHERE "
+                + condition
+                + " ORDER BY j.updated DESC LIMIT 100",
+                args,
             ).fetchall()
         return [
             dict(r)
             for r in db.execute(
-                "SELECT id AS snapshot,state,'parse' AS action FROM snapshots ORDER BY id DESC LIMIT 100"
+                "SELECT id AS snapshot,state,'parse' AS action FROM snapshots s WHERE "
+                + condition
+                + " ORDER BY id DESC LIMIT 100",
+                args,
             )
         ]
 
@@ -684,7 +732,7 @@ async def job_events(request: Request):
 
 @app.get(base + "/metrics")
 def metrics(request: Request):
-    require(request)
+    access.operator()
     lines = []
     with database() as db:
         table = "jobs" if distributed else "snapshots"
@@ -717,8 +765,8 @@ def retry(sid: int, request: Request):
         if (
             not distributed
             or not db.execute(
-                "UPDATE jobs SET generation=generation+1,state='QUEUED',updated=now(),attempts=0,error=NULL WHERE snapshot=? AND state='FAILED' AND action IN ('purge','index')",
-                (sid,),
+                "UPDATE jobs SET generation=generation+1,state='QUEUED',updated=now(),attempts=0,error=NULL WHERE snapshot=? AND workspace=? AND state='FAILED' AND action IN ('purge','index')",
+                (sid, workspace.get()),
             ).rowcount
         ):
             raise HTTPException(409, "Only failed purge and index jobs are retryable")
@@ -798,7 +846,7 @@ def ask(sid: int, data: Query, request: Request):
         with database() as db:
             db.execute(
                 "INSERT INTO traces(snapshot,actor,body) VALUES(?,?,?)",
-                (sid, request.state.actor, json.dumps(trace)),
+                (sid, request.state.username, json.dumps(trace)),
             )
         return trace
     finally:
@@ -812,7 +860,7 @@ def history(sid: int, request: Request):
             json.loads(r["body"])
             for r in db.execute(
                 "SELECT body FROM traces WHERE snapshot=? AND actor=? ORDER BY rowid DESC LIMIT 50",
-                (sid, request.state.actor),
+                (sid, request.state.username),
             )
         ]
 
@@ -945,9 +993,9 @@ def report(
         if not distributed:
             db.execute("BEGIN IMMEDIATE")
         current = db.execute(
-            "SELECT digest,state FROM snapshots WHERE id=? AND owner='local'"
+            "SELECT digest,state FROM snapshots WHERE id=? AND owner=?"
             + (" FOR UPDATE" if distributed else ""),
-            (sid,),
+            (sid, workspace.get()),
         ).fetchone()
         if (
             not current
@@ -960,7 +1008,7 @@ def report(
             (
                 sid,
                 datetime.now(timezone.utc).isoformat(),
-                request.state.actor,
+                request.state.username,
                 fmt,
                 scope,
                 priority,

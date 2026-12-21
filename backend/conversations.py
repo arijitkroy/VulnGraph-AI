@@ -326,13 +326,13 @@ def router(route, snapshot, get_policy, inference, sessions):
                 dict(r)
                 for r in db.execute(
                     "SELECT * FROM conversations WHERE snapshot=? AND actor=? ORDER BY updated DESC",
-                    (sid, request.state.actor),
+                    (sid, request.state.username),
                 )
             ]
 
     @api.post("")
     def create(sid: int, data: New, request: Request):
-        actor = request.state.actor
+        actor = request.state.username
         cid = uuid.uuid4().hex
         with database() as db:
             snapshot(db, sid)
@@ -361,7 +361,7 @@ def router(route, snapshot, get_policy, inference, sessions):
     def detail(sid: int, cid: str, request: Request):
         with database() as db:
             return dict(
-                load(db, sid, request.state.actor, cid), turns=turns(db, cid, 50)
+                load(db, sid, request.state.username, cid), turns=turns(db, cid, 50)
             )
 
     @api.patch("/{cid}")
@@ -372,24 +372,24 @@ def router(route, snapshot, get_policy, inference, sessions):
                 (
                     clean(data.title.strip()) or "Conversation",
                     sid,
-                    request.state.actor,
+                    request.state.username,
                     cid,
                 ),
             )
-            return load(db, sid, request.state.actor, cid)
+            return load(db, sid, request.state.username, cid)
 
     @api.delete("/{cid}")
     def delete(sid: int, cid: str, request: Request):
         with database() as db:
             db.execute(
                 "DELETE FROM conversations WHERE snapshot=? AND actor=? AND id=?",
-                (sid, request.state.actor, cid),
+                (sid, request.state.username, cid),
             )
         return {"id": cid}
 
     @api.post("/{cid}/turns")
     def ask(sid: int, cid: str, data: Turn, request: Request):
-        actor = request.state.actor
+        actor = request.state.username
         policy = get_policy()
         if (
             data.mode not in policy.available_modes()
