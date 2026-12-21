@@ -1,10 +1,10 @@
 # Operating boundary
 
-Use only on a trusted local machine with authorized, sanitized inputs. Do not expose the service through a public listener or proxy. There is no TLS or multi-tenant isolation. Each role corresponds to one account. Admin manages snapshots and imports. Reviewers can also append decisions. All roles can search, read and export the entire workspace. Review attribution identifies roles only.
+Use only on a trusted local machine with authorized, sanitized inputs. Do not expose the service through a public listener or proxy. [Named accounts and workspace grants](ACCESS.md) provide application-level isolation. The deployment operator has access across workspaces. No TLS or database row-level security is provided.
 
-Argon2id hashes generated per the README stay outside version control. Protect .env, process configuration, backups and exports. Bearer tokens live in page memory and expire after 5–60 minutes, defaulting to one hour. Restart to revoke all sessions. Login attempts are capped globally at eight per minute. Other endpoints lack general rate limiting.
+Argon2id hashes generated per the README stay outside version control. Protect .env, process configuration, backups and exports. Bearer tokens live in page memory and expire after 5–60 minutes, defaulting to one hour. Restart to revoke all sessions. Login allows eight attempts per workspace and username and 60 globally per minute. Authenticated requests are limited to 300 per workspace and username per minute. Password changes allow five attempts per minute. Limits and active sessions are process-local.
 
-Every user of the same role can read, rename, export and delete its conversations. Avoid secrets in questions and titles. Prior questions and evidence can be sent to the configured local model and persisted in traces. A citation check cannot establish factual support. Review [assistant retention and access boundaries](ASSISTANT.md) before enabling chat.
+Conversation history is scoped to username and snapshot. Anyone sharing a deployment login also shares its history. Avoid secrets in questions and titles. Prior questions and evidence can be sent to the configured local model and persisted in traces. A citation check cannot establish factual support. Review [assistant retention and access boundaries](ASSISTANT.md) before enabling chat.
 
 The parser reads archive entries in memory without extraction or executing repository scripts. It runs in a separate process with a 45-second timeout. Linux limits parser address space to 512 MiB and CPU time to 30 seconds. The process shares filesystem privileges with the API. This is insufficient isolation for hostile uploads.
 
@@ -20,6 +20,6 @@ Advisory feeds are opt-in. Public providers receive standard network request met
 
 ## Imported findings and local proposals
 
-Saved reports may preserve earlier review decisions, catalog metadata, identifiers, call names and sensitive paths. The archive shares the database access boundary and backup retention. All authenticated roles can download it. A stored digest detects accidental changes but does not authenticate the report against a database writer.
+Saved reports may preserve earlier review decisions, catalog metadata, identifiers, call names and sensitive paths. The archive shares the database access boundary and backup retention. All accounts granted the corresponding repository can download it. A stored digest detects accidental changes but does not authenticate the report against a database writer.
 
 Treat scanner messages, rule guidance and suggested edits as untrusted. A digest match establishes consistency with indexed bytes. Anyone with access to that digest can repeat it. Independently review the revision and evidence before recording a decision. Keep secrets out of rationale fields and inspect downloaded patches for sensitive source and surrounding context before sharing. No patch is automatically applied or verified.

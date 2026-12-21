@@ -20,16 +20,16 @@ New turns stream evidence and then up to four complete statements. Each statemen
 
 Up to eight previous questions can be carried forward, within one quarter of the selected character budget. Short searches append up to 160 characters from the previous question. Previous model answers are excluded. The remaining budget controls evidence text. Prompt instructions, the current question, metadata and serialization overhead are additional. This character limit cannot guarantee that a particular model's token window will fit.
 
-History belongs to a snapshot and a shared role. The console shows and exports the latest 50 turns per thread, newest first in the display. Older turns remain stored until the thread or snapshot is deleted. A turn is committed after generation. Stopping a stream can race with completion. Reload the thread before retrying. Parallel edits use a version check to prevent overwriting another turn. Exported JSON includes retrieved text, ranking metadata when available and prior questions.
+History belongs to a snapshot and an account. The console shows and exports the latest 50 turns per thread, newest first in the display. Older turns remain stored until the thread or snapshot is deleted. A turn is committed after generation. Stopping a stream can race with completion. Reload the thread before retrying. Parallel edits use a version check to prevent overwriting another turn. Exported JSON includes retrieved text, ranking metadata when available and prior questions.
 
 ## Administration
 
-Settings saves a versioned policy in the workspace database. Use one API process because active sessions and effective policy are held in process memory. SQLite migration 007 and PostgreSQL migration 008 add the policy and conversation storage. Back up the database before deployment.
+The deployment operator saves one versioned policy for every workspace. Use one API process because active sessions and effective policy are held in process memory. SQLite migration 007 and PostgreSQL migration 008 add the policy and conversation storage. Back up the database before deployment.
 
-- Workspace name is a display label. The archive cap applies to new repository inputs after upload or download. The transport ceiling remains 8,000,000 bytes. The SARIF control affects new imports.
+- The deployment label is independent of workspace IDs. The archive cap applies to new repository inputs after upload or download. The transport ceiling remains 8,000,000 bytes. The SARIF control affects new imports.
 - The context limit is bounded by CONTEXT_CHARS. Disabling evidence query embeddings removes dense and hybrid modes and omits dense ranking in other evidence searches. Index creation, symbol navigation, local reranking and model generation are configured separately.
 - Embedding weights, endpoints, deployment credentials and index revisions remain deployment-managed. Follow the [stack guide](STACK.md) when changing them.
-- Reviewer and viewer access require configured password hashes. Disabling either role revokes its active sessions. Admin can revoke all other sessions. Session duration ranges from five to sixty minutes. A reduction caps remaining lifetimes, and increases apply to new sessions.
+- [Named accounts](ACCESS.md) have their own password hashes. Disabling either role revokes its active sessions. The deployment operator can revoke all other sessions. Session duration ranges from five to sixty minutes. A reduction caps remaining lifetimes, and increases apply to new sessions.
 
 ## API and independent checks
 

@@ -4,7 +4,7 @@
 
 Use the [distributed deployment](STACK.md) for Celery scheduling. Rebuild the API, worker and scheduler together. The API applies schema migrations at startup. The Next.js **Advisories** page is available before importing a repository. The legacy static fallback has no advisory controls. SQLite supports the API, offline imports and manual refresh in a background thread.
 
-The catalog starts empty. Network updates default to off. As admin, select **Sync now** for a specific source or enable its schedule. Check the run history for completion. A queued response only means the request was submitted. Pausing a schedule leaves an active download running. Every account can read this workspace-wide catalog. Only admins can import, synchronize, change schedules or copy records into snapshot knowledge.
+The catalog starts empty. Network updates default to off. As admin, select **Sync now** for a specific source or enable its schedule. Check the run history for completion. A queued response only means the request was submitted. Pausing a schedule leaves an active download running. Every workspace can read the public deployment catalog. Only the deployment operator can import, synchronize or change schedules. Workspace admins can copy records into snapshot knowledge.
 
 | Source | Contents and coverage |
 |---|---|

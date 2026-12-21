@@ -17,7 +17,7 @@ $env:ADMIN_HASH = .\.venv\Scripts\python.exe -c "from argon2 import PasswordHash
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8080 --no-access-log --no-proxy-headers
 ```
 
-Open http://127.0.0.1:8080 and choose admin. The first startup applies migrations/001.sql to data/console.db. DATA_DIR selects another folder. Native startup reads process variables only. Repeat the password command with REVIEWER_HASH or VIEWER_HASH to enable those accounts before starting.
+Open http://127.0.0.1:8080 and sign in as admin in workspace local. See [accounts and workspace boundaries](ACCESS.md) for named users, grants and upgrade steps. Startup applies ordered SQLite migrations to data/console.db. DATA_DIR selects another folder. Native startup reads process variables only. Repeat the password command with REVIEWER_HASH or VIEWER_HASH to enable those accounts before starting.
 
 ## Advisory synchronization
 
@@ -30,7 +30,7 @@ Open **Advisories** in the Next.js dashboard to configure public feeds or import
 3. Under Findings import sanitized SARIF 2.1.0. Check the revision independently. All reported physical locations must match indexed paths and line ranges. See the [finding guide](FINDINGS.md) for optional provenance, package claims and internal scoring.
 4. Under Knowledge upload JSON with a documents array. Each object requires nonempty string fields id, source and text. An optional remediation string carries guidance. Use licensed, attributed, reviewed material. Imports are snapshot-specific and deduplicated by normalized content. Maximum 3,000 records per request.
 5. Review evidence and score factors, then append a decision and rationale. The Next.js console supports snapshot comparison and local patch previews. Use Reports to export the current state. PDF uses standard fonts with limited Unicode coverage. JSON preserves the most detail. CycloneDX 1.5 output covers only parsed locked components. SARIF export is lossy.
-6. Search imported evidence under Assistant. For the distributed profile see [retrieval protocol](STACK.md#retrieval-protocol). In standalone mode, sparse search counts overlapping terms. Dense search uses dot products of Ollama embeddings. Hybrid adds reciprocal ranks with constant 60 over each top 30. Graph mode boosts records sharing files with the top three hits by 0.004. Five records of up to 2,400 characters each form the context. History exposes the latest 50 traces per role and snapshot.
+6. Search imported evidence under Assistant. For the distributed profile see [retrieval protocol](STACK.md#retrieval-protocol). In standalone mode, sparse search counts overlapping terms. Dense search uses dot products of Ollama embeddings. Hybrid adds reciprocal ranks with constant 60 over each top 30. Graph mode boosts records sharing files with the top three hits by 0.004. Five records of up to 2,400 characters each form the context. History exposes the latest 50 traces per account and snapshot.
 
 ### Standalone model configuration
 
@@ -38,13 +38,13 @@ The default CPU-only profile uses lexical search without model calls. Set EMBED_
 
 ## API
 
-All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. POST /login accepts JSON with role and password. Use Authorization: Bearer followed by the returned token for subsequent requests. GET /openapi.json provides the schema. GET /health checks SQLite. POST /logout invalidates the session.
+All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. POST /login accepts JSON with workspace, username and password. Use Authorization: Bearer followed by the returned token for subsequent requests. GET /openapi.json provides the schema. GET /health checks the configured SQL database. POST /logout invalidates the session.
 
 | Route | Operation |
 |---|---|
-| /settings | GET effective configuration or PUT the complete policy and version as admin |
-| /sessions/revoke | POST to revoke all other sessions as admin |
-| /snapshots/{id}/conversations | GET role history or POST a new [assistant conversation](ASSISTANT.md) |
+| /settings | GET effective configuration or PUT the complete policy and version as deployment operator |
+| /sessions/revoke | POST to revoke all other sessions as deployment operator |
+| /snapshots/{id}/conversations | GET personal history or POST a new [assistant conversation](ASSISTANT.md) |
 | /snapshots/{id}/conversations/{cid} | GET recent turns, PATCH title or DELETE the thread |
 | /snapshots/{id}/conversations/{cid}/turns | POST for streaming NDJSON evidence and cited statements |
 | /git | POST repository and optional ref for GitHub acquisition |
@@ -62,7 +62,7 @@ All routes below use /api/v1. Send X-Console: 1 and Content-Length for writes. P
 | /services | GET authenticated connectivity snapshot and distributed worker replies |
 | /snapshots/{id}/report/{fmt} | GET preview, json, html, md, pdf, sarif or cdx. POST a non-preview format to save |
 | /snapshots/{id}/reports | GET retained report metadata |
-| /snapshots/{id}/reports/{reportId} | GET saved bytes or DELETE as admin |
+| /snapshots/{id}/reports/{reportId} | GET saved bytes or DELETE as workspace administrator |
 
 ### Dashboard and graph
 
@@ -74,7 +74,7 @@ Graph builds a local Cytoscape view from the selected inventory, imported record
 
 ### Report retention
 
-Reports previews up to 400 assessment entries. The preview summarizes content and does not reproduce format-specific pagination. Direct downloads regenerate from the current data. Reviewers and admins can save a copy in the local database. Each save retains the ten newest copies per snapshot, automatically removing older ones. The 16 MiB limit applies per saved copy. Downloads check the stored SHA-256 digest. All workspace roles can read history. Admins can delete individual copies. Snapshot deletion cascades to its saved reports. See [finding filters](FINDINGS.md).
+Reports previews up to 400 assessment entries. The preview summarizes content and does not reproduce format-specific pagination. Direct downloads regenerate from the current data. Reviewers and admins can save a copy in the local database. Each save retains the ten newest copies per snapshot, automatically removing older ones. The 16 MiB limit applies per saved copy. Downloads check the stored SHA-256 digest. Users with repository access can read history. Admins can delete individual copies. Snapshot deletion cascades to its saved reports. See [finding filters](FINDINGS.md).
 
 ```mermaid
 flowchart LR

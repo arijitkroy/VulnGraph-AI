@@ -1,6 +1,6 @@
 # Distributed deployment
 
-The default Compose file builds a Next.js App Router static export and serves it from FastAPI on one origin. Only the loopback web port is published. This is a single-workspace deployment. Keep the service private. The original SQLite installation remains separate.
+The default Compose file builds a Next.js App Router static export and serves it from FastAPI on one origin. Only the loopback web port is published. [Logical workspaces](ACCESS.md) share one infrastructure deployment. Keep the service private. The original SQLite installation remains separate.
 
 ## First deployment on Windows
 
@@ -14,7 +14,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Open http://127.0.0.1:8080 and select admin. The helper prompts twice for the password and writes an Argon2id hash and five random service credentials. It refuses to overwrite .env. Restrict file access to the operator. When upgrading a previous installation, preserve its .env separately, create a fresh Compose configuration and copy only the desired quoted account hashes. Use hex service passwords for Redis URL compatibility. Avoid shell variables overriding .env. Changing a password in .env alone does not rotate credentials inside initialized volumes.
+Open http://127.0.0.1:8080 and sign in as admin in workspace local. The helper prompts twice for the password and writes an Argon2id hash and five random service credentials. It refuses to overwrite .env. Restrict file access to the operator. When upgrading a previous installation, preserve its .env separately, create a fresh Compose configuration and copy only the desired quoted account hashes. Use hex service passwords for Redis URL compatibility. Avoid shell variables overriding .env. Changing a password in .env alone does not rotate credentials inside initialized volumes.
 
 The PostgreSQL initialization SQL creates a separate login with public schema creation privileges on an empty database volume. The API applies ordered migrations in migrations/postgres under an advisory lock. No automatic SQLite conversion is provided. Reimport original archives and records into the new workspace. Keep the previous database for historical decisions. Perform consistent offline backups of .env and all volumes together. Never mix a restored database with unrelated index or broker volumes. To stop, use docker compose down without the volume deletion flag.
 
@@ -76,7 +76,7 @@ Redis carries job identifiers. PostgreSQL retains one latest job per snapshot. T
 4. Deduplicate context strings and keep up to six within CONTEXT_CHARS, default 10000. Empty matches, missing requested identifiers, lack of literal overlap or conflicting open and closed decisions for the same rule and location can suppress inference. These checks do not establish truth or detect arbitrary textual contradictions.
 5. Optional Ollama output must match the response schema. Citation numbers and recognized CVE, CWE and GHSA mentions are checked against cited context. Independently inspect every summary. File paths, versions, free-text claims and factual entailment are not automatically validated.
 
-The assistant exports the latest fifty role-specific traces with raw channel scores, fused and reranked scores, context, selected keys, model settings, expansion counts and stage timings. An absent summary may mean that generation is disabled. A failed model request returns an error. Redact traces before sharing.
+The assistant exports the latest fifty account-specific traces with raw channel scores, fused and reranked scores, context, selected keys, model settings, expansion counts and stage timings. An absent summary may mean that generation is disabled. A failed model request returns an error. Redact traces before sharing.
 
 ## Additional API operations
 
@@ -88,7 +88,7 @@ Use the authentication and write headers in README.md. All paths below are relat
 | GET /jobs/events | Authenticated SSE changes with three-second checks and bounded stream lifetime |
 | POST /jobs/{sid}/retry | Admin retry of a failed purge or index |
 | POST /snapshots/{sid}/index | Admin request to resynchronize a completed snapshot |
-| GET /metrics | Admin Prometheus text counts for jobs, records, snapshots, traces and reviews |
+| GET /metrics | Deployment operator Prometheus text counts for jobs, records, snapshots, traces and reviews |
 | POST /snapshots/{sid}/search | JSON query, mode and optional kind of all, finding or knowledge |
 
 Health checks cover metadata availability only. For 409 index errors inspect job state, ensure model settings match and request reindexing. For 502 responses check Qdrant, Neo4j and model readiness. If jobs remain queued inspect scheduler and worker service logs locally. The API emits request durations using route templates. Keep infrastructure logs private.
